@@ -4,7 +4,7 @@ use deskpals_core::{PetAnimationManifest, PetId, PetMetadata, PetState, SPRITE_C
 use image::{Rgba, RgbaImage};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span, Text};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const ALPHA_THRESHOLD: u8 = 128;
 
@@ -14,14 +14,22 @@ pub fn load_idle_frame(pet: &PetMetadata) -> RgbaImage {
     try_load_idle_from_disk(pet).unwrap_or_else(|| procedural_idle_frame(pet.pet_id))
 }
 
-fn try_load_idle_from_disk(pet: &PetMetadata) -> Option<RgbaImage> {
-    let manifest_path = Path::new(&pet.anim_manifest);
-    let sheet_path = Path::new(&pet.spritesheet);
-    if !manifest_path.is_file() || !sheet_path.is_file() {
-        return None;
+fn resolve_asset_path(relative: &str) -> Option<PathBuf> {
+    let cwd_path = Path::new(relative);
+    if cwd_path.is_file() {
+        return Some(cwd_path.to_path_buf());
     }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(relative)))
+        .filter(|path| path.is_file())
+}
 
-    let manifest = PetAnimationManifest::load_from_path(manifest_path).ok()?;
+fn try_load_idle_from_disk(pet: &PetMetadata) -> Option<RgbaImage> {
+    let manifest_path = resolve_asset_path(&pet.anim_manifest)?;
+    let sheet_path = resolve_asset_path(&pet.spritesheet)?;
+
+    let manifest = PetAnimationManifest::load_from_path(&manifest_path).ok()?;
     let idle = manifest.states.get(&PetState::Idle)?;
     let sheet = image::open(sheet_path).ok()?.to_rgba8();
 
@@ -385,5 +393,13 @@ mod tests {
             let preview = rgba_to_half_block_scaled(&frame, 16, 16);
             assert_eq!(preview.lines.len(), 8);
         }
+    }
+
+    #[test]
+    fn resolve_asset_path_handles_missing_and_repo_files() {
+        assert!(resolve_asset_path("nonexistent_deskpals_missing_file.json").is_none());
+        let found = resolve_asset_path("config/pets_registry.json")
+            .or_else(|| resolve_asset_path("../../config/pets_registry.json"));
+        assert!(found.is_some());
     }
 }
