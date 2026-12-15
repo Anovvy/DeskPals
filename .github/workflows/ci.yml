@@ -52,11 +52,14 @@ jobs:
           fetch-depth: 0
 
       - name: Secret Scan (Gitleaks OSS binary)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           GITLEAKS_VER="8.21.2"
           curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
-          /tmp/gitleaks git --no-banner --redact --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          /tmp/gitleaks git --no-banner --redact --log-opts="${BASE_SHA}..${HEAD_SHA}"
 
       - name: Setup Python 3.12 for SAST
         uses: actions/setup-python@v5
