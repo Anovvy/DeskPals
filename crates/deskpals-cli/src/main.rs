@@ -2,6 +2,7 @@
 
 mod app;
 mod cli;
+mod launcher;
 mod preview;
 mod ui;
 
@@ -85,7 +86,10 @@ fn launch_tui_mode(
     let mut app = App::new(registry.clone(), profile, profile_path, start_squad);
     match run_tui(&mut app) {
         Ok(Some(action)) => {
-            print_launch_action(action, &registry);
+            if let Err(err) = launcher::launch_and_handoff(action) {
+                eprintln!("{err}");
+                return ExitCode::FAILURE;
+            }
             ExitCode::SUCCESS
         }
         Ok(None) => ExitCode::SUCCESS,
@@ -96,24 +100,9 @@ fn launch_tui_mode(
     }
 }
 
-fn print_launch_action(action: LaunchAction, registry: &PetRegistry) {
-    match action {
-        LaunchAction::RoamSingle(pet_id) => {
-            let name = registry
-                .get(pet_id)
-                .map(|p| p.display_name.as_str())
-                .unwrap_or(pet_id.as_str());
-            println!("Launching Terminal Leap for {name} ({pet_id})...");
-        }
-        LaunchAction::RoamSquad => {
-            println!("Launching Squad Terminal Leap for all 6 DeskPals...");
-        }
-    }
-}
-
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let registry = match load_registry() {
+    let _registry = match load_registry() {
         Ok(reg) => reg,
         Err(err) => {
             eprintln!("Failed to load DeskPals pet registry: {err}");
@@ -125,7 +114,12 @@ fn main() -> ExitCode {
     match cli.command {
         Some(Command::Roam) => match profile {
             Some(p) => {
-                print_launch_action(LaunchAction::RoamSingle(p.active_pet), &registry);
+                if let Err(err) =
+                    launcher::launch_and_handoff(LaunchAction::RoamSingle(p.active_pet))
+                {
+                    eprintln!("{err}");
+                    return ExitCode::FAILURE;
+                }
                 ExitCode::SUCCESS
             }
             None => {
@@ -135,7 +129,10 @@ fn main() -> ExitCode {
         },
         Some(Command::Squad { roam: true }) => {
             if profile.as_ref().is_some_and(|p| p.squad_unlocked) {
-                print_launch_action(LaunchAction::RoamSquad, &registry);
+                if let Err(err) = launcher::launch_and_handoff(LaunchAction::RoamSquad) {
+                    eprintln!("{err}");
+                    return ExitCode::FAILURE;
+                }
                 ExitCode::SUCCESS
             } else {
                 eprintln!("No active pet profile found. Run `deskpals` to unlock Squad mode.");
@@ -143,8 +140,8 @@ fn main() -> ExitCode {
             }
         }
         Some(Command::Squad { roam: false }) => {
-            launch_tui_mode(registry, profile, profile_path, true)
+            launch_tui_mode(_registry, profile, profile_path, true)
         }
-        None => launch_tui_mode(registry, profile, profile_path, false),
+        None => launch_tui_mode(_registry, profile, profile_path, false),
     }
 }
