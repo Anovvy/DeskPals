@@ -1,4 +1,4 @@
-//! Colored ANSI half-block (`▀`) sprite preview renderer for `64x64` RGBA frames.
+//! Colored ANSI half-block (`▀`) sprite preview renderer for `128x128` RGBA frames.
 
 use deskpals_core::{PetAnimationManifest, PetId, PetMetadata, PetState, SPRITE_CELL_PX};
 use image::{Rgba, RgbaImage};
@@ -8,7 +8,7 @@ use std::path::Path;
 
 const ALPHA_THRESHOLD: u8 = 128;
 
-/// Loads the `64x64` `IDLE` RGBA frame for `pet`, falling back to a procedural avatar
+/// Loads the `128x128` `IDLE` RGBA frame for `pet`, falling back to a procedural avatar
 /// when the spritesheet PNG or `anim.json` is not yet present on disk.
 pub fn load_idle_frame(pet: &PetMetadata) -> RgbaImage {
     try_load_idle_from_disk(pet).unwrap_or_else(|| procedural_idle_frame(pet.pet_id))
@@ -119,7 +119,7 @@ fn half_block_cell(top: [u8; 4], bot: [u8; 4]) -> (char, Style) {
 type PixelGrid = [&'static str; 16];
 type PaletteFn = fn(char) -> [u8; 4];
 
-/// Generates a crisp `64x64` procedural pixel-art `IDLE` fallback avatar for `pet_id`.
+/// Generates a crisp `128x128` procedural pixel-art `IDLE` fallback avatar for `pet_id`.
 pub fn procedural_idle_frame(pet_id: PetId) -> RgbaImage {
     let (grid, palette): (&PixelGrid, PaletteFn) = match pet_id {
         PetId::BlackDog => (&BLACK_DOG_GRID, black_dog_palette),
@@ -129,10 +129,11 @@ pub fn procedural_idle_frame(pet_id: PetId) -> RgbaImage {
         PetId::FatCat => (&FAT_CAT_GRID, fat_cat_palette),
         PetId::Kitten => (&KITTEN_GRID, kitten_palette),
     };
-    rasterize_16x16_to_64x64(grid, palette)
+    rasterize_16x16_to_cell(grid, palette)
 }
 
-fn rasterize_16x16_to_64x64(grid: &PixelGrid, palette: PaletteFn) -> RgbaImage {
+fn rasterize_16x16_to_cell(grid: &PixelGrid, palette: PaletteFn) -> RgbaImage {
+    let scale = (SPRITE_CELL_PX / 16).max(1);
     let mut img = RgbaImage::from_pixel(SPRITE_CELL_PX, SPRITE_CELL_PX, Rgba([0, 0, 0, 0]));
     for (gy, row) in grid.iter().enumerate() {
         for (gx, ch) in row.chars().take(16).enumerate() {
@@ -140,9 +141,13 @@ fn rasterize_16x16_to_64x64(grid: &PixelGrid, palette: PaletteFn) -> RgbaImage {
             if rgba[3] == 0 {
                 continue;
             }
-            for dy in 0..4 {
-                for dx in 0..4 {
-                    img.put_pixel((gx as u32) * 4 + dx, (gy as u32) * 4 + dy, Rgba(rgba));
+            for dy in 0..scale {
+                for dx in 0..scale {
+                    img.put_pixel(
+                        (gx as u32) * scale + dx,
+                        (gy as u32) * scale + dy,
+                        Rgba(rgba),
+                    );
                 }
             }
         }
@@ -265,11 +270,11 @@ const NEMO_GRID: [&str; 16] = [
 
 fn nemo_palette(ch: char) -> [u8; 4] {
     match ch {
-        'o' => [255, 108, 44, 255],
-        'w' => [248, 250, 252, 255],
-        'k' => [26, 28, 36, 255],
+        'o' => [255, 132, 36, 255],
+        'w' => [252, 224, 152, 255],
+        'k' => [32, 24, 24, 255],
         'e' => [18, 22, 28, 255],
-        'f' => [255, 162, 92, 255],
+        'f' => [255, 178, 86, 255],
         _ => [0, 0, 0, 0],
     }
 }
@@ -373,7 +378,7 @@ mod tests {
     fn procedural_avatars_exist_for_all_official_pets() {
         for pet_id in PetId::ALL {
             let frame = procedural_idle_frame(pet_id);
-            assert_eq!(frame.dimensions(), (64, 64));
+            assert_eq!(frame.dimensions(), (128, 128));
             let has_opaque_pixels = frame.pixels().any(|px| px.0[3] >= ALPHA_THRESHOLD);
             assert!(has_opaque_pixels, "avatar for {pet_id} must be visible");
 

@@ -31,7 +31,7 @@ use window::{query_cursor_pos, MouseEvent, OverlayWindow};
 
 const DEFAULT_PET: PetId = PetId::Kitten;
 const TICK_MS: u32 = 33;
-const SPRITE_SIZE: i32 = 64;
+const SPRITE_SIZE: i32 = 128;
 const FOOD_SIZE: i32 = 16;
 const CANVAS_PADDING: i32 = 24;
 
@@ -191,8 +191,8 @@ impl EngineRuntime {
         self.actors = vec![actor];
         self.particles.spawn(
             ParticleKind::Portal,
-            leap.start_x + 32.0,
-            leap.start_y + 32.0,
+            leap.start_x + 64.0,
+            leap.start_y + 64.0,
         );
         let _ = self
             .audio
@@ -235,8 +235,8 @@ impl EngineRuntime {
         if let Some(first) = leaps.first() {
             self.particles.spawn(
                 ParticleKind::Portal,
-                first.start_x + 32.0,
-                first.start_y + 32.0,
+                first.start_x + 64.0,
+                first.start_y + 64.0,
             );
             let _ = self.audio.play_sfx(
                 first.pet_id,
@@ -366,8 +366,8 @@ impl EngineRuntime {
             if just_started {
                 self.particles.spawn(
                     ParticleKind::Portal,
-                    leap.start_x + 32.0,
-                    leap.start_y + 32.0,
+                    leap.start_x + 64.0,
+                    leap.start_y + 64.0,
                 );
                 sfx_events.push((leap.pet_id, SfxEvent::Spawn));
             }
@@ -391,7 +391,7 @@ impl EngineRuntime {
                         ParticleKind::Dust
                     };
                     self.particles
-                        .spawn(land_particle, leap.end_x + 32.0, leap.end_y + 58.0);
+                        .spawn(land_particle, leap.end_x + 64.0, leap.end_y + 116.0);
                 }
             }
         }

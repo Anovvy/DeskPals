@@ -6,7 +6,7 @@ use crate::particles::ParticleKind;
 use crate::taskbar::WorkArea;
 use deskpals_core::pet::{PetId, PetState};
 
-const SPRITE_SIZE: i32 = 64;
+const SPRITE_SIZE: i32 = 128;
 const APPROACH_TIMEOUT_MS: u32 = 7000;
 const DEFAULT_PERFORM_MS: u32 = 3400;
 const PARADE_PERFORM_MS: u32 = 6500;
@@ -18,10 +18,10 @@ const TIER3_QUIET_MIN_MS: u32 = 480_000;
 const TIER3_QUIET_MAX_MS: u32 = 720_000;
 const TIER3_PARADE_MIN_MS: u32 = 720_000;
 const TIER3_PARADE_MAX_MS: u32 = 1_200_000;
-const STAGE_SEPARATION_BUFFER_PX: f32 = 80.0;
-const SOFT_SEPARATION_MIN_PX: f32 = 56.0;
+const STAGE_SEPARATION_BUFFER_PX: f32 = 120.0;
+const SOFT_SEPARATION_MIN_PX: f32 = 96.0;
 const KAKAK_MAX_TURTLE_TRAVEL_PX: f32 = 220.0;
-const DUET_PARTNER_OFFSET_PX: f32 = 58.0;
+const DUET_PARTNER_OFFSET_PX: f32 = 104.0;
 
 /// All choreographed Squad scenes across the 3 fairness tiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -742,12 +742,12 @@ fn apply_perform_poses(scene: SquadScene, actors: &mut [PetActor], events: &mut 
 
     events.push(PetTickEvent::EmitParticle(
         fx_a,
-        pos_a.0 + 32.0,
+        pos_a.0 + 64.0,
         pos_a.1 - 4.0,
     ));
     events.push(PetTickEvent::EmitParticle(
         fx_b,
-        pos_b.0 + 32.0,
+        pos_b.0 + 64.0,
         pos_b.1 - 4.0,
     ));
     events.push(PetTickEvent::PlaySfx(sfx));
