@@ -11,3 +11,14 @@ path = "src/main.rs"
 
 [dependencies]
 deskpals-core = { path = "../deskpals-core" }
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+muda = { version = "0.22", default-features = false }
+tray-icon = { version = "0.28", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
