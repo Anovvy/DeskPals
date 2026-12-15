@@ -1,0 +1,82 @@
+# harness-template-version: 2.0.0
+# Package / Binary Release Only (Windows x64 archive + SHA256SUMS.txt, Markdown-Only CHANGELOG)
+name: CD Pipeline (Windows Binary Release)
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: "SemVer tag created by release-please"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to build and publish"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-dist:
+    name: Build Windows Release Archive
+    runs-on: windows-latest
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Windows x64 release binaries
+        env:
+          DESKPALS_CODE_MAP: ${{ secrets.DESKPALS_CODE_MAP }}
+        run: cargo build --workspace --release
+
+      - name: Package zip archive and SHA256 checksums
+        id: package
+        shell: pwsh
+        run: |
+          $tag = if ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "${{ github.ref_name }}" }
+          New-Item -ItemType Directory -Force -Path dist/stage | Out-Null
+          Copy-Item target/release/deskpals.exe dist/stage/
+          Copy-Item target/release/deskpals-engine.exe dist/stage/
+          Copy-Item LICENSE, README.md dist/stage/
+          if (Test-Path config) { Copy-Item -Recurse config dist/stage/config }
+          if (Test-Path assets) { Copy-Item -Recurse assets dist/stage/assets }
+          $zipName = "DeskPals-$tag-windows-x64.zip"
+          $zipPath = "dist/$zipName"
+          Compress-Archive -Path "dist/stage/*" -DestinationPath $zipPath -Force
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zipName" | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_path=$zipPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload immutable dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: |
+            dist/DeskPals-*-windows-x64.zip
+            dist/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Upload assets to GitHub Release
+        if: startsWith(steps.package.outputs.tag, 'v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.package.outputs.tag }}"
+          gh release upload $tag "${{ steps.package.outputs.zip_path }}" "dist/SHA256SUMS.txt" --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
