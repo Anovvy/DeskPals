@@ -1,0 +1,421 @@
+//! Pure-Rust RGBA sprite frame extraction, nearest-neighbor scaling, and Win32 BGRA blitting.
+
+use deskpals_core::{PetId, SPRITE_CELL_PX};
+use std::path::Path;
+
+/// Raw RGBA8 frame buffer (`[R, G, B, A]` per pixel, row-major top-to-bottom).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RgbaFrame {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+impl RgbaFrame {
+    /// Creates a validated RGBA frame buffer.
+    pub fn new(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, String> {
+        if width == 0 || height == 0 {
+            return Err("frame dimensions must be positive".to_string());
+        }
+        let expected_len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| "frame buffer size overflow".to_string())?;
+        if pixels.len() != expected_len {
+            return Err(format!(
+                "expected {expected_len} RGBA bytes for {width}x{height}, got {}",
+                pixels.len()
+            ));
+        }
+        Ok(Self {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    /// Extracts a `64x64` frame cell `(col, row)` from a flat RGBA spritesheet buffer.
+    pub fn from_spritesheet_rgba(
+        sheet_rgba: &[u8],
+        sheet_width: u32,
+        sheet_height: u32,
+        col: u32,
+        row: u32,
+    ) -> Result<Self, String> {
+        let expected_sheet_len = (sheet_width as usize)
+            .checked_mul(sheet_height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| "spritesheet size overflow".to_string())?;
+        if sheet_rgba.len() != expected_sheet_len {
+            return Err(format!(
+                "spritesheet byte length {} does not match {sheet_width}x{sheet_height} RGBA",
+                sheet_rgba.len()
+            ));
+        }
+
+        let x0 = col.saturating_mul(SPRITE_CELL_PX);
+        let y0 = row.saturating_mul(SPRITE_CELL_PX);
+        if x0.saturating_add(SPRITE_CELL_PX) > sheet_width
+            || y0.saturating_add(SPRITE_CELL_PX) > sheet_height
+        {
+            return Err(format!(
+                "cell ({col}, {row}) out of bounds for {sheet_width}x{sheet_height} spritesheet"
+            ));
+        }
+
+        let cell_row_bytes = (SPRITE_CELL_PX as usize) * 4;
+        let sheet_stride = (sheet_width as usize) * 4;
+        let mut pixels = vec![0u8; cell_row_bytes * (SPRITE_CELL_PX as usize)];
+
+        for dy in 0..SPRITE_CELL_PX as usize {
+            let src_start = ((y0 as usize + dy) * sheet_stride) + (x0 as usize) * 4;
+            let dst_start = dy * cell_row_bytes;
+            pixels[dst_start..dst_start + cell_row_bytes]
+                .copy_from_slice(&sheet_rgba[src_start..src_start + cell_row_bytes]);
+        }
+
+        Self::new(SPRITE_CELL_PX, SPRITE_CELL_PX, pixels)
+    }
+
+    /// Loads a PNG spritesheet from `path` and extracts the `64x64` cell at `(col, row)`.
+    pub fn load_png_cell(path: &Path, col: u32, row: u32) -> Result<Self, String> {
+        let img = image::open(path)
+            .map_err(|err| format!("failed to open {}: {err}", path.display()))?
+            .to_rgba8();
+        let (width, height) = img.dimensions();
+        Self::from_spritesheet_rgba(img.as_raw(), width, height, col, row)
+    }
+
+    /// Integer nearest-neighbor upscaling (`factor >= 1`) with crisp pixel edges.
+    pub fn scale_nearest(&self, factor: u32) -> Result<Self, String> {
+        if factor == 0 {
+            return Err("scale factor must be >= 1".to_string());
+        }
+        if factor == 1 {
+            return Ok(self.clone());
+        }
+
+        let out_w = self.width * factor;
+        let out_h = self.height * factor;
+        let f = factor as usize;
+        let mut out = vec![0u8; (out_w as usize) * (out_h as usize) * 4];
+
+        for y in 0..self.height as usize {
+            for x in 0..self.width as usize {
+                let src_idx = (y * self.width as usize + x) * 4;
+                let px = &self.pixels[src_idx..src_idx + 4];
+                for dy in 0..f {
+                    let dst_y = y * f + dy;
+                    for dx in 0..f {
+                        let dst_x = x * f + dx;
+                        let dst_idx = (dst_y * out_w as usize + dst_x) * 4;
+                        out[dst_idx..dst_idx + 4].copy_from_slice(px);
+                    }
+                }
+            }
+        }
+
+        Self::new(out_w, out_h, out)
+    }
+
+    /// Returns a horizontally mirrored copy of this frame.
+    #[allow(dead_code)]
+    pub fn flip_horizontal(&self) -> Self {
+        let w = self.width as usize;
+        let h = self.height as usize;
+        let mut out = vec![0u8; self.pixels.len()];
+
+        for y in 0..h {
+            for x in 0..w {
+                let src_idx = (y * w + x) * 4;
+                let dst_idx = (y * w + (w - 1 - x)) * 4;
+                out[dst_idx..dst_idx + 4].copy_from_slice(&self.pixels[src_idx..src_idx + 4]);
+            }
+        }
+
+        Self {
+            width: self.width,
+            height: self.height,
+            pixels: out,
+        }
+    }
+
+    /// Converts straight RGBA8 into Win32 `UpdateLayeredWindow` (`ULW_ALPHA`) premultiplied BGRA8.
+    pub fn to_premultiplied_bgra(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.pixels.len());
+        for px in self.pixels.as_chunks::<4>().0 {
+            let r = px[0] as u16;
+            let g = px[1] as u16;
+            let b = px[2] as u16;
+            let a = px[3] as u16;
+            let b_pm = ((b * a + 127) / 255) as u8;
+            let g_pm = ((g * a + 127) / 255) as u8;
+            let r_pm = ((r * a + 127) / 255) as u8;
+            out.extend_from_slice(&[b_pm, g_pm, r_pm, a as u8]);
+        }
+        out
+    }
+
+    /// Per-pixel alpha hit test in frame-local coordinates `(x, y)`.
+    #[allow(dead_code)]
+    pub fn hit_test(&self, x: i32, y: i32, alpha_threshold: u8) -> bool {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return false;
+        }
+        let idx = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        self.pixels[idx + 3] >= alpha_threshold
+    }
+}
+
+/// Generates a crisp `64x64` procedural fallback pixel-art sprite for `pet_id`.
+///
+/// Used when generated spritesheet PNG assets are not yet present on disk.
+pub fn procedural_fallback_frame(pet_id: PetId) -> RgbaFrame {
+    // 16x16 ASCII masks upscaled 4x to 64x64: '.'=transparent, 'B'=primary, 'S'=secondary, 'E'=accent/eyes.
+    let (mask, primary, secondary, accent): ([&str; 16], [u8; 4], [u8; 4], [u8; 4]) = match pet_id {
+        PetId::BlackDog => (
+            [
+                "................",
+                "...BB......BB...",
+                "..BBBB....BBBB..",
+                "..BBBBBBBBBBBB..",
+                "..BBBEBBBBBEBB..",
+                "..BBBBBBBBBBBB..",
+                "...BBBBSSBBBB...",
+                "....BBBBBBBB....",
+                "...BBBBBBBBBB...",
+                "..BBBBBBBBBBBB..",
+                "..BBBBBBBBBBBB..",
+                "..BBBBBBBBBBBB..",
+                "...BB..BB..BB...",
+                "...BB..BB..BB...",
+                "................",
+                "................",
+            ],
+            [24, 24, 30, 255],
+            [70, 32, 38, 255],
+            [235, 48, 56, 255],
+        ),
+        PetId::BlackCat => (
+            [
+                "................",
+                "...BB......BB...",
+                "..BBBS....SBBB..",
+                "..BBBBBBBBBBBB..",
+                "..BBBEBBBBBEBB..",
+                "..BBBBBBBBBBBB..",
+                "...BBBBSSBBBB...",
+                "....BBBBBBBB....",
+                "...BBBBBBBBBB...",
+                "..BBBBBBBBBBBB..",
+                "..BBBBBBBBBBBB..",
+                "...BBBBBBBBBBB..",
+                "...BB..BB...BB..",
+                "...BB..BB...BB..",
+                "................",
+                "................",
+            ],
+            [22, 24, 32, 255],
+            [64, 72, 92, 255],
+            [72, 208, 255, 255],
+        ),
+        PetId::BrazilTurtle => (
+            [
+                "................",
+                ".......EE.......",
+                "......EEEE......",
+                "....SSSSSSSS....",
+                "...SSBBBBBBSS...",
+                "..SSBBBBBBBBSS..",
+                "..SBBBBBBBBBBSS.",
+                ".BBBBBBBBBBBBBBB",
+                ".BBBEBBBBBBBBBBB",
+                ".BBBBBBBBBBBBBBB",
+                "..SSBBBBBBBBSS..",
+                "...SS..SS..SS...",
+                "...SS..SS..SS...",
+                "................",
+                "................",
+                "................",
+            ],
+            [56, 128, 72, 255],
+            [118, 174, 96, 255],
+            [120, 210, 255, 255],
+        ),
+        PetId::Nemo => (
+            [
+                "................",
+                "......BBBB......",
+                "....BBBBBBBB....",
+                "...BBBSSBBSSB...",
+                "..BBBSSBBSSBBE..",
+                ".BBBBSSBBSSBBBB.",
+                ".BBBSSBBEBSSBBB.",
+                ".BBBBSSBBSSBBBB.",
+                "..BBBSSBBSSBBB..",
+                "...BBBBBBBBBB...",
+                ".....BBBBBB.....",
+                "......B..B......",
+                "................",
+                "................",
+                "................",
+                "................",
+            ],
+            [245, 118, 36, 255],
+            [248, 248, 252, 255],
+            [24, 24, 32, 255],
+        ),
+        PetId::FatCat => (
+            [
+                "................",
+                "...BB......BB...",
+                "..BBBB....BBBB..",
+                "..BBBBBBBBBBBB..",
+                "..BBBEBBBBBEBB..",
+                "..BBBBSSSSBBBB..",
+                "...BBSSSSSSBB...",
+                "..BBBBSSSSBBBB..",
+                ".BBBBSSSSSSBBBB.",
+                ".BBBBSSSSSSBBBB.",
+                ".BBBBSSSSSSBBBB.",
+                "..BBBBBBBBBBBB..",
+                "...SS..SS..SS...",
+                "...SS..SS..SS...",
+                "................",
+                "................",
+            ],
+            [232, 146, 62, 255],
+            [248, 242, 232, 255],
+            [42, 46, 56, 255],
+        ),
+        PetId::Kitten => (
+            [
+                "................",
+                "...BB......BB...",
+                "..BBBB....BBBB..",
+                "..BBBBBBBBBBBB..",
+                "..BBBEBBBBBEBB..",
+                "..BBBSSSSSSBBB..",
+                "...SSBBSSBBSS...",
+                "....SSSSSSSS....",
+                "...BBSSSSSSBB...",
+                "..BBBBSSSSBBBB..",
+                "..BBBBSSSSBBBB..",
+                "...SS..SS..SS...",
+                "...SS..SS..SS...",
+                "................",
+                "................",
+                "................",
+            ],
+            [28, 30, 38, 255],
+            [246, 246, 250, 255],
+            [92, 212, 164, 255],
+        ),
+    };
+
+    let mut base = Vec::with_capacity(16 * 16 * 4);
+    for row in mask {
+        for ch in row.bytes() {
+            let rgba = match ch {
+                b'B' => primary,
+                b'S' => secondary,
+                b'E' => accent,
+                _ => [0, 0, 0, 0],
+            };
+            base.extend_from_slice(&rgba);
+        }
+    }
+
+    RgbaFrame::new(16, 16, base)
+        .expect("16x16 base buffer is valid")
+        .scale_nearest(4)
+        .expect("4x upscale to 64x64 is valid")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_64x64_cell_from_spritesheet() {
+        let sheet_w = SPRITE_CELL_PX * 2;
+        let sheet_h = SPRITE_CELL_PX * 2;
+        let mut sheet = vec![0u8; (sheet_w * sheet_h * 4) as usize];
+
+        let target_x = SPRITE_CELL_PX + 5;
+        let target_y = SPRITE_CELL_PX + 7;
+        let idx = ((target_y * sheet_w + target_x) * 4) as usize;
+        sheet[idx..idx + 4].copy_from_slice(&[12, 34, 56, 255]);
+
+        let cell = RgbaFrame::from_spritesheet_rgba(&sheet, sheet_w, sheet_h, 1, 1)
+            .expect("cell (1,1) should extract");
+        assert_eq!(cell.width, 64);
+        assert_eq!(cell.height, 64);
+        let cell_idx = ((7 * 64 + 5) * 4) as usize;
+        assert_eq!(&cell.pixels[cell_idx..cell_idx + 4], &[12, 34, 56, 255]);
+
+        assert!(RgbaFrame::from_spritesheet_rgba(&sheet, sheet_w, sheet_h, 2, 0).is_err());
+    }
+
+    #[test]
+    fn nearest_neighbor_scale_and_horizontal_flip_preserve_sharp_pixels() {
+        let frame = RgbaFrame::new(
+            2,
+            1,
+            vec![
+                10, 20, 30, 255, // left
+                40, 50, 60, 255, // right
+            ],
+        )
+        .unwrap();
+
+        let flipped = frame.flip_horizontal();
+        assert_eq!(flipped.pixels, vec![40, 50, 60, 255, 10, 20, 30, 255]);
+
+        let scaled = frame.scale_nearest(2).unwrap();
+        assert_eq!(scaled.width, 4);
+        assert_eq!(scaled.height, 2);
+        assert_eq!(&scaled.pixels[0..4], &[10, 20, 30, 255]);
+        assert_eq!(&scaled.pixels[4..8], &[10, 20, 30, 255]);
+        assert_eq!(&scaled.pixels[8..12], &[40, 50, 60, 255]);
+        assert_eq!(&scaled.pixels[12..16], &[40, 50, 60, 255]);
+    }
+
+    #[test]
+    fn converts_to_premultiplied_bgra_and_hit_tests_alpha() {
+        let frame = RgbaFrame::new(
+            2,
+            1,
+            vec![
+                200, 100, 50, 128, // semi-transparent
+                255, 10, 20, 0, // fully transparent
+            ],
+        )
+        .unwrap();
+
+        let bgra = frame.to_premultiplied_bgra();
+        assert_eq!(&bgra[0..4], &[25, 50, 100, 128]);
+        assert_eq!(&bgra[4..8], &[0, 0, 0, 0]);
+
+        assert!(frame.hit_test(0, 0, 16));
+        assert!(!frame.hit_test(1, 0, 16));
+        assert!(!frame.hit_test(-1, 0, 16));
+        assert!(!frame.hit_test(2, 0, 16));
+    }
+
+    #[test]
+    fn procedural_fallback_produces_64x64_frames_for_all_pets() {
+        for pet_id in PetId::ALL {
+            let frame = procedural_fallback_frame(pet_id);
+            assert_eq!(frame.width, 64);
+            assert_eq!(frame.height, 64);
+            assert!(!frame.hit_test(0, 0, 1));
+            assert!(frame
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|px| px[3] == 255));
+        }
+    }
+}
