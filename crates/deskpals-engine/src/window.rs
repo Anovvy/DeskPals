@@ -1,8 +1,18 @@
 //! Win32 transparent layered overlay window (`UpdateLayeredWindow` with `ULW_ALPHA`).
 
+/// Mouse input events captured directly from opaque overlay sprite pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseEvent {
+    LeftDown { screen_x: i32, screen_y: i32 },
+    DragMove { screen_x: i32, screen_y: i32 },
+    LeftUp { screen_x: i32, screen_y: i32 },
+}
+
 #[cfg(windows)]
 mod win32_impl {
+    use super::MouseEvent;
     use crate::blitter::RgbaFrame;
+    use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
     use std::mem::size_of;
     use std::ptr::{copy_nonoverlapping, null_mut};
@@ -16,17 +26,36 @@ mod win32_impl {
         BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-        GetWindowLongPtrW, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassExW, SetTimer,
-        SetWindowLongPtrW, ShowWindow, TranslateMessage, UpdateLayeredWindow, GWL_EXSTYLE,
-        IDC_ARROW, MSG, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_DESTROY, WM_TIMER, WNDCLASSEXW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
+        GetMessageW, GetWindowLongPtrW, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassExW,
+        SetTimer, SetWindowLongPtrW, ShowWindow, TranslateMessage, UpdateLayeredWindow,
+        GWL_EXSTYLE, IDC_ARROW, MSG, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_CAPTURECHANGED,
+        WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER, WNDCLASSEXW,
         WNDCLASS_STYLES, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
         WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     const OVERLAY_CLASS_NAME: windows::core::PCWSTR = w!("DeskPalsOverlayWindow");
     const TIMER_TICK_ID: usize = 1;
+
+    thread_local! {
+        static MOUSE_QUEUE: RefCell<Vec<MouseEvent>> = const { RefCell::new(Vec::new()) };
+        static IS_DRAGGING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Queries the current mouse cursor screen coordinates `(x, y)`.
+    pub fn query_cursor_pos() -> Option<(i32, i32)> {
+        let mut pt = POINT::default();
+        unsafe { GetCursorPos(&mut pt) }.ok()?;
+        Some((pt.x, pt.y))
+    }
+
+    /// Borderless always-on-top Win32 layered window for transparent sprite blitting.
+    pub struct OverlayWindow {
+        hwnd: HWND,
+    }
 
     struct ScreenDcGuard(HDC);
     impl Drop for ScreenDcGuard {
@@ -68,11 +97,6 @@ mod win32_impl {
         }
     }
 
-    /// Borderless always-on-top Win32 layered window for transparent sprite blitting.
-    pub struct OverlayWindow {
-        hwnd: HWND,
-    }
-
     impl OverlayWindow {
         /// Creates a hidden borderless layered window at `(x, y)` with size `(width, height)`.
         pub fn create(x: i32, y: i32, width: i32, height: i32) -> Result<Self, String> {
@@ -94,17 +118,13 @@ mod win32_impl {
             let atom = unsafe { RegisterClassExW(&wc) };
             if atom == 0 {
                 let err = windows::core::Error::from_thread();
-                // ERROR_CLASS_ALREADY_EXISTS (1410) is safe to ignore on re-creation.
                 if err.code().0 as u32 != 0x8007_0582 {
                     return Err(format!("RegisterClassExW failed: {err}"));
                 }
             }
 
-            let ex_style = WS_EX_LAYERED
-                | WS_EX_TOPMOST
-                | WS_EX_TOOLWINDOW
-                | WS_EX_TRANSPARENT
-                | WS_EX_NOACTIVATE;
+            // ULW_ALPHA already passes clicks through transparent (alpha == 0) pixels natively.
+            let ex_style = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 
             let hwnd = unsafe {
                 CreateWindowExW(
@@ -147,7 +167,6 @@ mod win32_impl {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: size_of::<BITMAPINFOHEADER>() as u32,
                     biWidth: width,
-                    // Negative height requests a top-down DIB matching row-major RGBA buffers.
                     biHeight: -height,
                     biPlanes: 1,
                     biBitCount: 32,
@@ -207,6 +226,7 @@ mod win32_impl {
         }
 
         /// Shows or hides the overlay window without stealing focus.
+        #[allow(dead_code)]
         pub fn set_visible(&self, visible: bool) {
             let cmd = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
             unsafe {
@@ -214,7 +234,7 @@ mod win32_impl {
             }
         }
 
-        /// Enables or disables `WS_EX_TRANSPARENT` click-through behavior.
+        /// Enables or disables `WS_EX_TRANSPARENT` full click-through behavior.
         pub fn set_click_through(&self, click_through: bool) {
             let current = unsafe { GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) };
             let flag = WS_EX_TRANSPARENT.0 as isize;
@@ -230,9 +250,12 @@ mod win32_impl {
             }
         }
 
+        /// Drains pending mouse events captured by the overlay window.
+        pub fn poll_mouse_events(&self) -> Vec<MouseEvent> {
+            MOUSE_QUEUE.with(|q| q.borrow_mut().drain(..).collect())
+        }
+
         /// Runs the low-CPU Win32 `GetMessageW` event loop, invoking `on_tick` on each cycle.
-        ///
-        /// Returning `false` from `on_tick` destroys the window and exits the loop cleanly.
         pub fn run_event_loop<F>(&self, tick_ms: u32, mut on_tick: F)
         where
             F: FnMut() -> bool,
@@ -283,6 +306,48 @@ mod win32_impl {
     ) -> LRESULT {
         match msg {
             WM_TIMER => LRESULT(0),
+            WM_LBUTTONDOWN => {
+                if let Some((screen_x, screen_y)) = query_cursor_pos() {
+                    IS_DRAGGING.with(|d| d.set(true));
+                    unsafe {
+                        let _ = SetCapture(hwnd);
+                    }
+                    MOUSE_QUEUE.with(|q| {
+                        q.borrow_mut()
+                            .push(MouseEvent::LeftDown { screen_x, screen_y });
+                    });
+                }
+                LRESULT(0)
+            }
+            WM_MOUSEMOVE => {
+                if IS_DRAGGING.with(|d| d.get()) {
+                    if let Some((screen_x, screen_y)) = query_cursor_pos() {
+                        MOUSE_QUEUE.with(|q| {
+                            q.borrow_mut()
+                                .push(MouseEvent::DragMove { screen_x, screen_y });
+                        });
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                if IS_DRAGGING.with(|d| d.replace(false)) {
+                    unsafe {
+                        let _ = ReleaseCapture();
+                    }
+                    if let Some((screen_x, screen_y)) = query_cursor_pos() {
+                        MOUSE_QUEUE.with(|q| {
+                            q.borrow_mut()
+                                .push(MouseEvent::LeftUp { screen_x, screen_y });
+                        });
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_CAPTURECHANGED => {
+                IS_DRAGGING.with(|d| d.set(false));
+                LRESULT(0)
+            }
             WM_DESTROY => {
                 unsafe {
                     PostQuitMessage(0);
@@ -296,7 +361,12 @@ mod win32_impl {
 
 #[cfg(not(windows))]
 mod win32_impl {
+    use super::MouseEvent;
     use crate::blitter::RgbaFrame;
+
+    pub fn query_cursor_pos() -> Option<(i32, i32)> {
+        None
+    }
 
     pub struct OverlayWindow;
 
@@ -309,9 +379,14 @@ mod win32_impl {
             Ok(())
         }
 
+        #[allow(dead_code)]
         pub fn set_visible(&self, _visible: bool) {}
 
         pub fn set_click_through(&self, _click_through: bool) {}
+
+        pub fn poll_mouse_events(&self) -> Vec<MouseEvent> {
+            Vec::new()
+        }
 
         pub fn run_event_loop<F>(&self, _tick_ms: u32, mut _on_tick: F)
         where
@@ -321,4 +396,4 @@ mod win32_impl {
     }
 }
 
-pub use win32_impl::OverlayWindow;
+pub use win32_impl::{query_cursor_pos, OverlayWindow};

@@ -34,6 +34,66 @@ impl RgbaFrame {
         })
     }
 
+    /// Creates a fully transparent RGBA frame buffer of size `width` x `height`.
+    pub fn new_transparent(width: u32, height: u32) -> Result<Self, String> {
+        if width == 0 || height == 0 {
+            return Err("frame dimensions must be positive".to_string());
+        }
+        let len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| "frame buffer size overflow".to_string())?;
+        Self::new(width, height, vec![0u8; len])
+    }
+
+    /// Composites `src` onto `self` at `(dst_x, dst_y)` using straight-alpha blending.
+    pub fn blit_over(&mut self, src: &RgbaFrame, dst_x: i32, dst_y: i32) {
+        let dst_w = self.width as i32;
+        let dst_h = self.height as i32;
+        let src_w = src.width as i32;
+        let src_h = src.height as i32;
+
+        let x_start = 0.max(-dst_x);
+        let y_start = 0.max(-dst_y);
+        let x_end = src_w.min(dst_w - dst_x);
+        let y_end = src_h.min(dst_h - dst_y);
+        if x_start >= x_end || y_start >= y_end {
+            return;
+        }
+
+        for sy in y_start..y_end {
+            let dy = (dst_y + sy) as usize;
+            for sx in x_start..x_end {
+                let dx = (dst_x + sx) as usize;
+                let s_idx = ((sy as usize) * (src.width as usize) + (sx as usize)) * 4;
+                let sa = src.pixels[s_idx + 3] as u32;
+                if sa == 0 {
+                    continue;
+                }
+                let d_idx = (dy * (self.width as usize) + dx) * 4;
+                if sa == 255 {
+                    self.pixels[d_idx..d_idx + 4].copy_from_slice(&src.pixels[s_idx..s_idx + 4]);
+                    continue;
+                }
+
+                let inv_sa = 255 - sa;
+                let da = self.pixels[d_idx + 3] as u32;
+                let out_a = sa + (da * inv_sa + 127) / 255;
+                if out_a == 0 {
+                    self.pixels[d_idx..d_idx + 4].fill(0);
+                    continue;
+                }
+                for ch in 0..3 {
+                    let sc = src.pixels[s_idx + ch] as u32;
+                    let dc = self.pixels[d_idx + ch] as u32;
+                    let numer = sc * sa + ((dc * da * inv_sa + 127) / 255);
+                    self.pixels[d_idx + ch] = ((numer + out_a / 2) / out_a).min(255) as u8;
+                }
+                self.pixels[d_idx + 3] = out_a.min(255) as u8;
+            }
+        }
+    }
+
     /// Extracts a `64x64` frame cell `(col, row)` from a flat RGBA spritesheet buffer.
     pub fn from_spritesheet_rgba(
         sheet_rgba: &[u8],
@@ -78,6 +138,7 @@ impl RgbaFrame {
     }
 
     /// Loads a PNG spritesheet from `path` and extracts the `64x64` cell at `(col, row)`.
+    #[allow(dead_code)]
     pub fn load_png_cell(path: &Path, col: u32, row: u32) -> Result<Self, String> {
         let img = image::open(path)
             .map_err(|err| format!("failed to open {}: {err}", path.display()))?
@@ -401,6 +462,23 @@ mod tests {
         assert!(!frame.hit_test(1, 0, 16));
         assert!(!frame.hit_test(-1, 0, 16));
         assert!(!frame.hit_test(2, 0, 16));
+    }
+
+    #[test]
+    fn blit_over_handles_clipping_and_alpha_compositing() {
+        let mut canvas = RgbaFrame::new_transparent(4, 4).unwrap();
+        let red = RgbaFrame::new(2, 2, [200, 0, 0, 255].repeat(4)).unwrap();
+        canvas.blit_over(&red, -1, 1);
+
+        // (-1, 1) clipped; (0, 1) receives red pixel.
+        assert_eq!(&canvas.pixels[4 * 4..4 * 4 + 4], &[200, 0, 0, 255]);
+        assert_eq!(&canvas.pixels[(4 + 1) * 4..(4 + 1) * 4 + 4], &[0, 0, 0, 0]);
+
+        let half_blue = RgbaFrame::new(1, 1, vec![0, 0, 200, 128]).unwrap();
+        canvas.blit_over(&half_blue, 0, 1);
+        assert_eq!(canvas.pixels[4 * 4 + 3], 255);
+        assert!(canvas.pixels[4 * 4] < 120);
+        assert!(canvas.pixels[4 * 4 + 2] > 80);
     }
 
     #[test]

@@ -113,6 +113,7 @@ pub fn pet_resting_y_for_meta(work_area: WorkArea, sprite_height: i32, meta: &Pe
 }
 
 /// Computes the centered resting `(x, y)` position on the primary work area.
+#[allow(dead_code)]
 pub fn centered_resting_position(
     work_area: WorkArea,
     sprite_width: i32,

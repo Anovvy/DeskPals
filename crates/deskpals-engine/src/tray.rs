@@ -179,11 +179,13 @@ impl TrayController {
     }
 
     /// Returns the selected tray volume percentage (`25`, `50`, or `100`).
+    #[allow(dead_code)]
     pub const fn volume_percent(&self) -> u8 {
         self.volume_percent
     }
 
     /// Returns whether sleep mode is currently toggled via the tray.
+    #[allow(dead_code)]
     pub const fn is_sleeping(&self) -> bool {
         self.sleeping
     }
