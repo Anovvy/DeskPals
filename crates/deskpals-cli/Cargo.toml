@@ -10,4 +10,8 @@ name = "deskpals"
 path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
 deskpals-core = { path = "../deskpals-core" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+ratatui = "0.29"
