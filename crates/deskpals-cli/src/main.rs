@@ -27,10 +27,19 @@ const EMBEDDED_REGISTRY_JSON: &str = include_str!("../../../config/pets_registry
 fn load_registry() -> Result<PetRegistry, String> {
     let local_path = Path::new("config/pets_registry.json");
     if local_path.is_file() {
-        PetRegistry::load_from_path(local_path).map_err(|e| e.to_string())
-    } else {
-        PetRegistry::from_json_str(EMBEDDED_REGISTRY_JSON).map_err(|e| e.to_string())
+        return PetRegistry::load_from_path(local_path).map_err(|e| e.to_string());
     }
+    if let Some(sibling_path) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| {
+            exe.parent()
+                .map(|dir| dir.join("config/pets_registry.json"))
+        })
+        .filter(|path| path.is_file())
+    {
+        return PetRegistry::load_from_path(&sibling_path).map_err(|e| e.to_string());
+    }
+    PetRegistry::from_json_str(EMBEDDED_REGISTRY_JSON).map_err(|e| e.to_string())
 }
 
 fn load_profile() -> (Option<UserProfile>, Option<PathBuf>) {
