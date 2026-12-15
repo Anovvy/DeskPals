@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/Anovvy/DeskPals/compare/v0.6.0...v0.7.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** integrate 42x34 tight-cropped CLI previews with stage contrast ([78e5d45](https://github.com/Anovvy/DeskPals/commit/78e5d45bbb0195abdd69fef617b9e34cfa1fd4e9))
+
+
+### Fixes
+
+* **engine:** remove Squad soft-separation repulsion so pets pass freely ([6432134](https://github.com/Anovvy/DeskPals/commit/64321342ebd73b97d88e834e5ceabd347a3678f3))
+
 ## [0.6.0](https://github.com/Anovvy/DeskPals/compare/v0.5.0...v0.6.0) (2026-12-15)
 
 
