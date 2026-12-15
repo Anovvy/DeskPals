@@ -1,0 +1,161 @@
+{
+  "pet_id": "nemo",
+  "cell_width": 64,
+  "cell_height": 64,
+  "columns": 8,
+  "rows": 11,
+  "states": {
+    "IDLE": {
+      "row": 0,
+      "frames": 6,
+      "fps": 8,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        125,
+        125,
+        125,
+        125,
+        125,
+        125
+      ]
+    },
+    "SWIM": {
+      "row": 1,
+      "frames": 8,
+      "fps": 10,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ]
+    },
+    "DART": {
+      "row": 2,
+      "frames": 6,
+      "fps": 14,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        71,
+        71,
+        71,
+        71,
+        71,
+        71
+      ]
+    },
+    "BUBBLE": {
+      "row": 3,
+      "frames": 6,
+      "fps": 8,
+      "loop_mode": "one_shot",
+      "frame_durations_ms": [
+        125,
+        125,
+        125,
+        125,
+        125,
+        125
+      ]
+    },
+    "SLEEP": {
+      "row": 4,
+      "frames": 4,
+      "fps": 3,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        333,
+        333,
+        333,
+        333
+      ]
+    },
+    "HAPPY": {
+      "row": 5,
+      "frames": 6,
+      "fps": 10,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ]
+    },
+    "FEED": {
+      "row": 6,
+      "frames": 6,
+      "fps": 9,
+      "loop_mode": "repeat",
+      "frame_durations_ms": [
+        111,
+        111,
+        111,
+        111,
+        111,
+        111
+      ]
+    },
+    "LEAP": {
+      "row": 7,
+      "frames": 8,
+      "fps": 12,
+      "loop_mode": "one_shot",
+      "frame_durations_ms": [
+        83,
+        83,
+        83,
+        83,
+        83,
+        83,
+        83,
+        83
+      ]
+    },
+    "DRAG": {
+      "row": 8,
+      "frames": 4,
+      "fps": 12,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        83,
+        83,
+        83,
+        83
+      ]
+    },
+    "OVERTHINK": {
+      "row": 9,
+      "frames": 6,
+      "fps": 9,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        111,
+        111,
+        111,
+        111,
+        111,
+        111
+      ]
+    },
+    "KEPO_PEEK": {
+      "row": 10,
+      "frames": 4,
+      "fps": 7,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        143,
+        143,
+        143,
+        143
+      ]
+    }
+  }
+}
