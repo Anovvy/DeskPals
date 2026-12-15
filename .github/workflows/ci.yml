@@ -1,0 +1,131 @@
+# harness-template-version: 2.0.0
+# SECURITY: NEVER change the trigger below to `pull_request_target` — workflows running PR code must use `pull_request`.
+name: CI Pipeline & Advisory DevOps Review
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-and-tests:
+    name: Quality, Tests & Build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run rustfmt check
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy linter
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit and integration tests
+        run: cargo test --workspace
+
+      - name: Run workspace build check
+        run: cargo build --workspace
+
+  security-scans:
+    name: Security Scans (Gitleaks, Semgrep, Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history for secret scan
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret Scan (Gitleaks OSS binary)
+        run: |
+          GITLEAKS_VER="8.21.2"
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git --no-banner --redact --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+
+      - name: SAST Scan (Semgrep)
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: p/default
+
+      - name: Dependency Vulnerability Scan (Trivy FS)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  container-checks:
+    name: Container Lint & Image Scan
+    runs-on: ubuntu-latest
+    if: hashFiles('Dockerfile') != ''
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Lint Dockerfile (Hadolint)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+
+      - name: Build test Docker image
+        run: docker build -t ci-scan-target:${{ github.sha }} .
+
+      - name: Scan Docker image (Trivy Image)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ci-scan-target:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  agy-senior-devops-review:
+    name: AGY Senior DevOps Review (Advisory)
+    runs-on: ubuntu-latest
+    needs: [quality-and-tests, security-scans, container-checks]
+    permissions:
+      contents: read
+      pull-requests: write
+    if: >-
+      always() &&
+      needs.quality-and-tests.result == 'success' &&
+      needs.security-scans.result == 'success' &&
+      (needs.container-checks.result == 'success' || needs.container-checks.result == 'skipped')
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Google Antigravity SDK & Pydantic
+        run: python -m pip install --upgrade pip && pip install google-antigravity pydantic
+
+      - name: Run Advisory AGY SDK PR Reviewer
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AGY_FALLBACK_MODELS: ${{ vars.AGY_FALLBACK_MODELS }}
+          AI_REVIEW_SOFT_FAIL: "true"
+        run: python .github/scripts/agy_devops_reviewer.py

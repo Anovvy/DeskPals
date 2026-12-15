@@ -1,0 +1,13 @@
+[package]
+name = "deskpals-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "deskpals"
+path = "src/main.rs"
+
+[dependencies]
+deskpals-core = { path = "../deskpals-core" }
