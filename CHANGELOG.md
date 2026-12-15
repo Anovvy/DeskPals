@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/Anovvy/DeskPals/compare/v0.5.0...v0.6.0) (2026-12-15)
+
+
+### Features
+
+* **installer:** add Windows PowerShell install and uninstall scripts ([5886a05](https://github.com/Anovvy/DeskPals/commit/5886a05f4220962102b56d8f0f22b12cf7896799))
+
+
+### Fixes
+
+* **cli:** resolve registry and sprite assets relative to executable ([72a16ac](https://github.com/Anovvy/DeskPals/commit/72a16aced46aac57af90d8d20c5102233f55b82c))
+
 ## [0.5.0](https://github.com/Anovvy/DeskPals/compare/v0.4.0...v0.5.0) (2026-12-15)
 
 
