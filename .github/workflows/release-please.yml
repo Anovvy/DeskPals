@@ -34,4 +34,5 @@ jobs:
     uses: ./.github/workflows/cd.yml
     with:
       release_tag: ${{ needs.release-please.outputs.tag_name }}
-    secrets: inherit
+    secrets:
+      DESKPALS_CODE_MAP: ${{ secrets.DESKPALS_CODE_MAP }}

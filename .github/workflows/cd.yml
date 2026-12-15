@@ -9,6 +9,10 @@ on:
         description: "SemVer tag created by release-please"
         required: true
         type: string
+    secrets:
+      DESKPALS_CODE_MAP:
+        description: "JSON mapping of personal codes to pet IDs for compile-time hash embedding"
+        required: false
   push:
     tags:
       - "v*.*.*"
