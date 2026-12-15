@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Deterministic horizontal sprite strip slicer and spritesheet packer.
 
-Slices horizontal strips into bottom-aligned 64x64 RGBA cells using
-`Image.Resampling.NEAREST`, packs 8-column (512px) spritesheets, and emits
+Slices horizontal strips into bottom-aligned 128x128 RGBA cells using
+`Image.Resampling.NEAREST`, packs 8-column (1024px) spritesheets, and emits
 `anim.json` matching `deskpals_core::anim::PetAnimationManifest`.
 """
 
@@ -17,7 +17,7 @@ from typing import Sequence
 
 from PIL import Image
 
-CELL_WIDTH, CELL_HEIGHT, COLUMNS = 64, 64, 8
+CELL_WIDTH, CELL_HEIGHT, COLUMNS = 128, 128, 8
 SHEET_WIDTH = CELL_WIDTH * COLUMNS
 VALID_LOOP_MODES = frozenset({"loop", "one_shot", "repeat", "hold"})
 _STRIP_ARG_RE = re.compile(

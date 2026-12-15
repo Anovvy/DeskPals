@@ -53,7 +53,7 @@ def _build_valid_manifest(pet_id: str, expected_rows: int, expected_frames: int)
         if row == 0:
             entry["frame_durations_ms"] = [150] * frames
         states[names[row]] = entry
-    return {"pet_id": pet_id, "cell_width": 64, "cell_height": 64, "columns": 8, "rows": expected_rows, "states": states}
+    return {"pet_id": pet_id, "cell_width": 128, "cell_height": 128, "columns": 8, "rows": expected_rows, "states": states}
 
 
 def _populate_valid_assets(root: Path, registry_path: Path) -> None:
@@ -62,7 +62,7 @@ def _populate_valid_assets(root: Path, registry_path: Path) -> None:
         pid, rows, frames = pet["pet_id"], pet["expected_rows"], pet["expected_frames"]
         sheet_path = root / pet["spritesheet"]
         sheet_path.parent.mkdir(parents=True, exist_ok=True)
-        Image.new("RGBA", (512, rows * 64), (10, 20, 30, 255)).save(sheet_path)
+        Image.new("RGBA", (1024, rows * 128), (10, 20, 30, 255)).save(sheet_path)
         (root / pet["anim_manifest"]).write_text(
             json.dumps(_build_valid_manifest(pid, rows, frames), indent=2), encoding="utf-8"
         )
@@ -89,16 +89,16 @@ class AssetPipelineTests(unittest.TestCase):
         self.assertEqual(len(cells), 3)
         allowed = {(0, 0, 0, 0), (255, 0, 0, 255), (0, 0, 255, 255), (0, 255, 0, 255)}
         for idx, cell in enumerate(cells):
-            self.assertEqual((cell.mode, cell.size), ("RGBA", (64, 64)))
+            self.assertEqual((cell.mode, cell.size), ("RGBA", (128, 128)))
             pixels = set(cell.get_flattened_data() if hasattr(cell, "get_flattened_data") else cell.getdata())
             self.assertTrue(pixels.issubset(allowed), f"Anti-aliased pixel in cell {idx}")
-            self.assertIn(255, [cell.getpixel((x, 63))[3] for x in range(64)])
+            self.assertIn(255, [cell.getpixel((x, 127))[3] for x in range(128)])
 
     def test_pack_spritesheet_and_anim_json_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
-            _make_sharp_strip(4, 64, 64).save(tmp_dir / "idle.png")
-            _make_sharp_strip(2, 128, 128).save(tmp_dir / "sleep.png")
+            _make_sharp_strip(4, 128, 128).save(tmp_dir / "idle.png")
+            _make_sharp_strip(2, 160, 160).save(tmp_dir / "sleep.png")
             _make_sharp_strip(6, 96, 96).save(tmp_dir / "leap.png")
             cfg_path = tmp_dir / "pack.json"
             cfg_path.write_text(json.dumps({
@@ -113,9 +113,9 @@ class AssetPipelineTests(unittest.TestCase):
             rc = slice_spritesheet.main(["--config", str(cfg_path), "--out-sheet", str(out_sheet), "--out-manifest", str(out_manifest)])
             self.assertEqual(rc, 0)
             with Image.open(out_sheet) as sheet:
-                self.assertEqual((sheet.mode, sheet.size), ("RGBA", (512, 3 * 64)))
+                self.assertEqual((sheet.mode, sheet.size), ("RGBA", (1024, 3 * 128)))
             manifest = json.loads(out_manifest.read_text(encoding="utf-8"))
-            self.assertEqual((manifest["pet_id"], manifest["cell_width"], manifest["cell_height"], manifest["columns"], manifest["rows"]), ("kitten", 64, 64, 8, 3))
+            self.assertEqual((manifest["pet_id"], manifest["cell_width"], manifest["cell_height"], manifest["columns"], manifest["rows"]), ("kitten", 128, 128, 8, 3))
             self.assertEqual(manifest["states"]["LEAP"]["loop_mode"], "one_shot")
 
     def test_generate_audio_all_presets_and_determinism(self) -> None:
@@ -145,9 +145,9 @@ class AssetPipelineTests(unittest.TestCase):
             self.assertEqual(validate_assets.validate_single_pet_dir(root / "assets" / "pets" / "kitten", audio_dir=root / "assets" / "audio" / "kitten"), [])
 
         mutations = (
-            ("wrong_sheet_size", lambda r: Image.new("RGBA", (512, 64)).save(r / "assets" / "pets" / "black_dog" / "spritesheet_black_dog.png")),
-            ("rgb_not_rgba", lambda r: Image.new("RGB", (512, 640)).save(r / "assets" / "pets" / "black_dog" / "spritesheet_black_dog.png")),
-            ("missing_leap", lambda r: (r / "assets" / "pets" / "kitten" / "anim.json").write_text(json.dumps({"pet_id": "kitten", "cell_width": 64, "cell_height": 64, "columns": 8, "rows": 12, "states": {"IDLE": {"row": 0, "frames": 8, "fps": 6}, "SLEEP": {"row": 1, "frames": 8, "fps": 3}}}), encoding="utf-8")),
+            ("wrong_sheet_size", lambda r: Image.new("RGBA", (1024, 128)).save(r / "assets" / "pets" / "black_dog" / "spritesheet_black_dog.png")),
+            ("rgb_not_rgba", lambda r: Image.new("RGB", (1024, 1280)).save(r / "assets" / "pets" / "black_dog" / "spritesheet_black_dog.png")),
+            ("missing_leap", lambda r: (r / "assets" / "pets" / "kitten" / "anim.json").write_text(json.dumps({"pet_id": "kitten", "cell_width": 128, "cell_height": 128, "columns": 8, "rows": 12, "states": {"IDLE": {"row": 0, "frames": 8, "fps": 6}, "SLEEP": {"row": 1, "frames": 8, "fps": 3}}}), encoding="utf-8")),
             ("frame_count_mismatch", lambda r: (r / "assets" / "pets" / "black_dog" / "anim.json").write_text(json.dumps(_build_valid_manifest("black_dog", 10, 50)), encoding="utf-8")),
             ("wrong_food_size", lambda r: Image.new("RGBA", (16, 16)).save(r / "assets" / "pets" / "nemo" / "food_pellets.png")),
             ("wrong_fx_size", lambda r: Image.new("RGBA", (32, 32)).save(r / "assets" / "icons" / "fx_heart.png")),

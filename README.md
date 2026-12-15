@@ -9,7 +9,7 @@ Lightweight, high-detail pixel art virtual desktop pets for Windows 10/11 (x64),
 | `black_dog` | Black Great Dane | Glowing red eyes, loyal & goofy shadow hound |
 | `black_cat` | Sleek Black Shorthair | Vivid ice-blue eyes, observant & dependable |
 | `brazil_turtle` | Red-Eared Slider | Light-blue ribbon bow, calm & wise slow-motion comedy |
-| `nemo` | Expressive Clownfish | Lucky fin & aquatic sinusoidal float above the taskbar |
+| `nemo` | Expressive Goldfish | Chubby fins & aquatic sinusoidal float above the taskbar |
 | `fat_cat` | Chonky Ginger & White Cat | Lazy chonk, expressive loaf/roll, big appetite |
 | `kitten` | Tuxedo-Cow Kitten | Tiny, energetic, black mustache mark & zoomies |
 

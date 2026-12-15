@@ -94,7 +94,7 @@ impl RgbaFrame {
         }
     }
 
-    /// Extracts a `64x64` frame cell `(col, row)` from a flat RGBA spritesheet buffer.
+    /// Extracts a `128x128` frame cell `(col, row)` from a flat RGBA spritesheet buffer.
     pub fn from_spritesheet_rgba(
         sheet_rgba: &[u8],
         sheet_width: u32,
@@ -137,7 +137,7 @@ impl RgbaFrame {
         Self::new(SPRITE_CELL_PX, SPRITE_CELL_PX, pixels)
     }
 
-    /// Loads a PNG spritesheet from `path` and extracts the `64x64` cell at `(col, row)`.
+    /// Loads a PNG spritesheet from `path` and extracts the `128x128` cell at `(col, row)`.
     #[allow(dead_code)]
     pub fn load_png_cell(path: &Path, col: u32, row: u32) -> Result<Self, String> {
         let img = image::open(path)
@@ -322,9 +322,9 @@ pub fn procedural_fallback_frame(pet_id: PetId) -> RgbaFrame {
                 "................",
                 "................",
             ],
-            [245, 118, 36, 255],
-            [248, 248, 252, 255],
-            [24, 24, 32, 255],
+            [245, 138, 36, 255],
+            [252, 224, 152, 255],
+            [28, 28, 36, 255],
         ),
         PetId::FatCat => (
             [
@@ -389,8 +389,8 @@ pub fn procedural_fallback_frame(pet_id: PetId) -> RgbaFrame {
 
     RgbaFrame::new(16, 16, base)
         .expect("16x16 base buffer is valid")
-        .scale_nearest(4)
-        .expect("4x upscale to 64x64 is valid")
+        .scale_nearest(8)
+        .expect("8x upscale to 128x128 is valid")
 }
 
 #[cfg(test)]
@@ -398,7 +398,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extracts_64x64_cell_from_spritesheet() {
+    fn extracts_128x128_cell_from_spritesheet() {
         let sheet_w = SPRITE_CELL_PX * 2;
         let sheet_h = SPRITE_CELL_PX * 2;
         let mut sheet = vec![0u8; (sheet_w * sheet_h * 4) as usize];
@@ -410,9 +410,9 @@ mod tests {
 
         let cell = RgbaFrame::from_spritesheet_rgba(&sheet, sheet_w, sheet_h, 1, 1)
             .expect("cell (1,1) should extract");
-        assert_eq!(cell.width, 64);
-        assert_eq!(cell.height, 64);
-        let cell_idx = ((7 * 64 + 5) * 4) as usize;
+        assert_eq!(cell.width, 128);
+        assert_eq!(cell.height, 128);
+        let cell_idx = ((7 * 128 + 5) * 4) as usize;
         assert_eq!(&cell.pixels[cell_idx..cell_idx + 4], &[12, 34, 56, 255]);
 
         assert!(RgbaFrame::from_spritesheet_rgba(&sheet, sheet_w, sheet_h, 2, 0).is_err());
@@ -482,11 +482,11 @@ mod tests {
     }
 
     #[test]
-    fn procedural_fallback_produces_64x64_frames_for_all_pets() {
+    fn procedural_fallback_produces_128x128_frames_for_all_pets() {
         for pet_id in PetId::ALL {
             let frame = procedural_fallback_frame(pet_id);
-            assert_eq!(frame.width, 64);
-            assert_eq!(frame.height, 64);
+            assert_eq!(frame.width, 128);
+            assert_eq!(frame.height, 128);
             assert!(!frame.hit_test(0, 0, 1));
             assert!(frame
                 .pixels

@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 /// Required pixel width and height of every spritesheet frame cell.
-pub const SPRITE_CELL_PX: u32 = 64;
+pub const SPRITE_CELL_PX: u32 = 128;
 
 /// Playback behavior for an animation state row.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,8 +134,8 @@ mod tests {
     fn sample_manifest_json() -> &'static str {
         r#"{
             "pet_id": "kitten",
-            "cell_width": 64,
-            "cell_height": 64,
+            "cell_width": 128,
+            "cell_height": 128,
             "columns": 8,
             "rows": 3,
             "states": {
@@ -159,8 +159,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_64px_cells() {
-        let bad = sample_manifest_json().replace("\"cell_width\": 64", "\"cell_width\": 32");
+    fn rejects_non_128px_cells() {
+        let bad = sample_manifest_json().replace("\"cell_width\": 128", "\"cell_width\": 64");
         assert!(PetAnimationManifest::from_json_str(&bad).is_err());
     }
 

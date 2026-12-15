@@ -5,7 +5,7 @@ use crate::particles::ParticleKind;
 use crate::taskbar::{pet_resting_y, WorkArea};
 use deskpals_core::{PetAnimationManifest, PetId, PetState};
 
-const SPRITE_SIZE: i32 = 64;
+const SPRITE_SIZE: i32 = 128;
 const FOOD_SIZE: i32 = 16;
 const GRAVITY_LAND: f32 = 420.0;
 const GRAVITY_AQUATIC: f32 = 140.0;
@@ -342,8 +342,8 @@ impl PetActor {
         };
         events.push(PetTickEvent::EmitParticle(
             particle,
-            self.x + 32.0,
-            self.y + 8.0,
+            self.x + 64.0,
+            self.y + 16.0,
         ));
         events.push(PetTickEvent::PlaySfx(
             if self.pet_id == PetId::BrazilTurtle {
@@ -402,13 +402,13 @@ impl PetActor {
             return events;
         }
 
-        let center_x = self.x + 32.0;
-        let center_y = self.y + 32.0;
+        let center_x = self.x + 64.0;
+        let center_y = self.y + 64.0;
         let dx = cursor_x as f32 - center_x;
         let dy = cursor_y as f32 - center_y;
         let dist_sq = dx * dx + dy * dy;
 
-        if (34.0 * 34.0..=82.0 * 82.0).contains(&dist_sq) {
+        if (60.0 * 60.0..=132.0 * 132.0).contains(&dist_sq) {
             self.last_hover_trigger_ms = now_ms;
             self.facing = if dx >= 0.0 {
                 Facing::Right
@@ -430,8 +430,8 @@ impl PetActor {
                     self.reaction_remaining_ms = 1200;
                     events.push(PetTickEvent::EmitParticle(
                         ParticleKind::Bubble,
-                        self.x + 36.0,
-                        self.y + 18.0,
+                        self.x + 72.0,
+                        self.y + 32.0,
                     ));
                     events.push(PetTickEvent::PlaySfx(SfxEvent::Sleep));
                 }
@@ -480,13 +480,13 @@ impl PetActor {
         }
 
         if let Some(food) = &self.food {
-            let target_x = (food.x - 24.0).clamp(
+            let target_x = (food.x - 48.0).clamp(
                 self.work_area.left as f32,
                 (self.work_area.right - SPRITE_SIZE).max(self.work_area.left) as f32,
             );
             let dx = target_x - self.x;
             if dx.abs() <= 14.0 && food.landed {
-                self.facing = if food.x >= self.x + 24.0 {
+                self.facing = if food.x >= self.x + 48.0 {
                     Facing::Right
                 } else {
                     Facing::Left
@@ -515,8 +515,8 @@ impl PetActor {
                 self.sleep_particle_acc_ms = 0;
                 events.push(PetTickEvent::EmitParticle(
                     ParticleKind::Zzz,
-                    self.x + 36.0,
-                    self.y + 10.0,
+                    self.x + 72.0,
+                    self.y + 20.0,
                 ));
                 events.push(PetTickEvent::PlaySfx(SfxEvent::Sleep));
             } else {
@@ -532,8 +532,8 @@ impl PetActor {
                 self.sleep_particle_acc_ms = 0;
                 events.push(PetTickEvent::EmitParticle(
                     ParticleKind::Zzz,
-                    self.x + 36.0,
-                    self.y + 10.0,
+                    self.x + 72.0,
+                    self.y + 20.0,
                 ));
             }
             self.advance_animation(dt_ms);
@@ -596,8 +596,8 @@ impl PetActor {
             self.falling_from_drag = false;
             events.push(PetTickEvent::EmitParticle(
                 ParticleKind::Dust,
-                self.x + 32.0,
-                self.y + 58.0,
+                self.x + 64.0,
+                self.y + 116.0,
             ));
             if self.pet_id == PetId::BrazilTurtle {
                 self.set_state(PetState::ShellSlide);
@@ -641,8 +641,8 @@ impl PetActor {
                 if self.pet_id == PetId::Nemo && self.state == PetState::Bubble {
                     events.push(PetTickEvent::EmitParticle(
                         ParticleKind::Bubble,
-                        self.x + 34.0,
-                        self.y + 18.0,
+                        self.x + 68.0,
+                        self.y + 32.0,
                     ));
                 }
                 self.phase_timer_ms = 2200;
