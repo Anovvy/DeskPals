@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0](https://github.com/Anovvy/DeskPals/compare/v0.2.0...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* **engine:** add sprite blitter, scaling, BGRA conversion, and hit-testing ([ccfc8ba](https://github.com/Anovvy/DeskPals/commit/ccfc8bada2b35d26bc10d8a0562ad9447050c9c8))
+* **engine:** add system tray menu shell and fallback 16x16 icon ([ef69ea4](https://github.com/Anovvy/DeskPals/commit/ef69ea4ee92558331558d0dedffc63fae6e19fb9))
+* **engine:** add taskbar work-area query and pet/leap placement math ([c79e0d4](https://github.com/Anovvy/DeskPals/commit/c79e0d4b53d92bf52f671ee1884a8d2020bedaf5))
+* **engine:** add Win32 layered overlay window and main tray event loop ([adb1b71](https://github.com/Anovvy/DeskPals/commit/adb1b714aa6c4b2e5c42a07a251e73fdab7014b2))
+
 ## [0.2.0](https://github.com/Anovvy/DeskPals/compare/v0.1.0...v0.2.0) (2026-12-15)
 
 
