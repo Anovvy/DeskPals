@@ -468,6 +468,7 @@ dependencies = [
  "deskpals-core",
  "image",
  "ratatui",
+ "windows 0.101.0",
 ]
 
 [[package]]

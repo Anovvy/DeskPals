@@ -1,32 +1,39 @@
-//! DeskPals Windows desktop overlay, state machine, system tray, and audio engine.
+//! DeskPals Windows desktop overlay, Squad choreography, IPC server, tray, and audio engine.
 
 mod audio;
 mod blitter;
 mod fsm;
+mod ipc_server;
+mod leap;
 mod particles;
+mod squad;
 mod taskbar;
 mod tray;
 mod window;
 
-use audio::AudioEngine;
+use audio::{AudioEngine, SfxEvent};
 use blitter::{procedural_fallback_frame, RgbaFrame};
-use deskpals_core::{PetAnimationManifest, PetId, PetRegistry};
+use deskpals_core::ipc::{EngineCommand, TerminalRect};
+use deskpals_core::{PetAnimationManifest, PetId, PetRegistry, PetState};
 use fsm::{Facing, PetActor, PetTickEvent};
-use particles::{procedural_food_frame, ParticleSystem};
+use ipc_server::{IpcServer, SingleInstanceGuard};
+use leap::{build_single_leap, build_squad_leaps, LeapTrajectory, SQUAD_LEAP_ORDER};
+use particles::{procedural_food_frame, ParticleKind, ParticleSystem};
+use squad::SquadDirector;
+use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
-use taskbar::query_primary_work_area;
+use taskbar::{query_primary_work_area, WorkArea};
 use tray::{TrayAction, TrayController};
 use window::{query_cursor_pos, MouseEvent, OverlayWindow};
 
 const DEFAULT_PET: PetId = PetId::Kitten;
 const TICK_MS: u32 = 33;
-const CANVAS_W: u32 = 128;
-const CANVAS_H: u32 = 128;
-const SPRITE_OFFSET_X: i32 = 32;
-const SPRITE_OFFSET_Y: i32 = 48;
+const SPRITE_SIZE: i32 = 64;
+const FOOD_SIZE: i32 = 16;
+const CANVAS_PADDING: i32 = 24;
 
 fn main() {
     if let Err(err) = run() {
@@ -35,49 +42,522 @@ fn main() {
     }
 }
 
-struct PetAssets {
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EngineArgs {
+    pet_id: PetId,
+    squad: bool,
+    ipc_mode: bool,
+}
+
+struct PetBundle {
+    walk_speed: f32,
+    aquatic: bool,
+    hover_height_px: u16,
     sheet: Option<RgbaFrame>,
     manifest: Option<PetAnimationManifest>,
     food: RgbaFrame,
+}
+
+struct AssetCache {
+    registry: Option<PetRegistry>,
     audio_root: Option<PathBuf>,
+    bundles: HashMap<PetId, PetBundle>,
+}
+
+impl AssetCache {
+    fn load() -> Self {
+        let registry = resolve_repo_asset(Path::new("config/pets_registry.json"))
+            .and_then(|p| PetRegistry::load_from_path(&p).ok());
+        let audio_root = resolve_repo_dir(Path::new("assets/audio"));
+        Self {
+            registry,
+            audio_root,
+            bundles: HashMap::new(),
+        }
+    }
+
+    fn bundle(&mut self, pet_id: PetId) -> &PetBundle {
+        if !self.bundles.contains_key(&pet_id) {
+            let loaded = load_pet_bundle_with_registry(pet_id, self.registry.as_ref());
+            self.bundles.insert(pet_id, loaded);
+        }
+        self.bundles
+            .get(&pet_id)
+            .expect("bundle was just inserted into cache")
+    }
+
+    fn sprite_for_actor(&self, actor: &PetActor) -> RgbaFrame {
+        let (row, col) = actor.current_sheet_cell();
+        let mut sprite = self
+            .bundles
+            .get(&actor.pet_id)
+            .and_then(|b| b.sheet.as_ref())
+            .and_then(|sheet| {
+                RgbaFrame::from_spritesheet_rgba(&sheet.pixels, sheet.width, sheet.height, col, row)
+                    .ok()
+            })
+            .unwrap_or_else(|| procedural_fallback_frame(actor.pet_id));
+
+        if actor.facing == Facing::Left {
+            sprite = sprite.flip_horizontal();
+        }
+        sprite
+    }
+}
+
+struct DragSession {
+    pet_id: PetId,
+    start_cursor_x: i32,
+    start_cursor_y: i32,
+    start_actor_x: f32,
+    start_actor_y: f32,
+    moved: bool,
+}
+
+struct EngineRuntime {
+    work_area: WorkArea,
+    actors: Vec<PetActor>,
+    leaps: Vec<LeapTrajectory>,
+    squad: SquadDirector,
+    is_squad_mode: bool,
+    particles: ParticleSystem,
+    audio: AudioEngine,
+    cache: AssetCache,
+    drag: Option<DragSession>,
+}
+
+impl EngineRuntime {
+    fn new(work_area: WorkArea) -> Self {
+        Self {
+            work_area,
+            actors: Vec::new(),
+            leaps: Vec::new(),
+            squad: SquadDirector::new(2026),
+            is_squad_mode: false,
+            particles: ParticleSystem::new(),
+            audio: AudioEngine::new(),
+            cache: AssetCache::load(),
+            drag: None,
+        }
+    }
+
+    fn make_actor(&mut self, pet_id: PetId) -> PetActor {
+        let bundle = self.cache.bundle(pet_id);
+        PetActor::new(
+            pet_id,
+            self.work_area,
+            bundle.walk_speed,
+            bundle.aquatic,
+            bundle.hover_height_px,
+            bundle.manifest.clone(),
+        )
+    }
+
+    fn spawn_immediate_single(&mut self, pet_id: PetId) {
+        self.squad.abort_all();
+        self.leaps.clear();
+        self.drag = None;
+        self.is_squad_mode = false;
+        let actor = self.make_actor(pet_id);
+        self.actors = vec![actor];
+    }
+
+    fn spawn_immediate_squad(&mut self) {
+        self.squad = SquadDirector::new(2026);
+        self.leaps.clear();
+        self.drag = None;
+        self.is_squad_mode = true;
+        self.actors = SQUAD_LEAP_ORDER
+            .iter()
+            .enumerate()
+            .map(|(idx, &pid)| {
+                let mut actor = self.make_actor(pid);
+                let slot_x = self.work_area.left as f32 + 160.0 + (idx as f32) * 140.0;
+                actor.set_position(slot_x, actor.resting_y);
+                actor
+            })
+            .collect();
+    }
+
+    fn spawn_leap_single(&mut self, pet_id: PetId, terminal: TerminalRect) {
+        self.squad.abort_all();
+        self.drag = None;
+        self.is_squad_mode = false;
+        let hover_px = self.cache.bundle(pet_id).hover_height_px;
+        let leap = build_single_leap(pet_id, self.work_area, terminal, SPRITE_SIZE, hover_px);
+        let mut actor = self.make_actor(pet_id);
+        actor.set_position(leap.start_x, leap.start_y);
+        actor.set_scripted_state(PetState::Leap, Facing::Right);
+        self.actors = vec![actor];
+        self.particles.spawn(
+            ParticleKind::Portal,
+            leap.start_x + 32.0,
+            leap.start_y + 32.0,
+        );
+        let _ = self
+            .audio
+            .play_sfx(pet_id, SfxEvent::Spawn, self.cache.audio_root.as_deref(), 0);
+        self.leaps = vec![leap];
+    }
+
+    fn spawn_leap_squad(&mut self, terminal: TerminalRect) {
+        self.squad = SquadDirector::new(2026);
+        self.drag = None;
+        self.is_squad_mode = true;
+
+        for &pid in &SQUAD_LEAP_ORDER {
+            let _ = self.cache.bundle(pid);
+        }
+        let hover_map: HashMap<PetId, u16> = self
+            .cache
+            .bundles
+            .iter()
+            .map(|(&pid, bundle)| (pid, bundle.hover_height_px))
+            .collect();
+
+        let leaps = build_squad_leaps(self.work_area, terminal, SPRITE_SIZE, |pid| {
+            hover_map.get(&pid).copied().unwrap_or(0)
+        });
+
+        let mut actors = Vec::with_capacity(SQUAD_LEAP_ORDER.len());
+        for leap in &leaps {
+            let mut actor = self.make_actor(leap.pet_id);
+            actor.set_position(leap.start_x, leap.start_y);
+            let facing = if leap.end_x >= leap.start_x {
+                Facing::Right
+            } else {
+                Facing::Left
+            };
+            actor.set_scripted_state(PetState::Leap, facing);
+            actors.push(actor);
+        }
+
+        if let Some(first) = leaps.first() {
+            self.particles.spawn(
+                ParticleKind::Portal,
+                first.start_x + 32.0,
+                first.start_y + 32.0,
+            );
+            let _ = self.audio.play_sfx(
+                first.pet_id,
+                SfxEvent::Spawn,
+                self.cache.audio_root.as_deref(),
+                0,
+            );
+        }
+
+        self.actors = actors;
+        self.leaps = leaps;
+    }
+
+    fn handle_ipc_command(&mut self, cmd: EngineCommand, now_ms: u64) -> bool {
+        match cmd {
+            EngineCommand::SpawnSingle {
+                pet_id,
+                terminal_rect,
+            } => {
+                self.spawn_leap_single(pet_id, terminal_rect);
+            }
+            EngineCommand::SpawnSquad { terminal_rect } => {
+                self.spawn_leap_squad(terminal_rect);
+            }
+            EngineCommand::FeedAll => self.trigger_feed(),
+            EngineCommand::ToggleSleep => self.trigger_sleep(now_ms),
+            EngineCommand::SetMuted { muted } => self.audio.set_muted(muted),
+            EngineCommand::SetVolume { volume_percent } => {
+                self.audio.set_volume_percent(volume_percent);
+            }
+            EngineCommand::Ping => {}
+            EngineCommand::Shutdown => return false,
+        }
+        true
+    }
+
+    fn trigger_feed(&mut self) {
+        if self.is_squad_mode && self.actors.len() > 1 {
+            self.squad
+                .trigger_squad_feed(&mut self.actors, self.work_area);
+        } else {
+            for actor in &mut self.actors {
+                actor.drop_food();
+            }
+        }
+    }
+
+    fn trigger_sleep(&mut self, now_ms: u64) {
+        let events = if self.is_squad_mode && self.actors.len() > 1 {
+            self.squad
+                .toggle_squad_sleep(&mut self.actors, self.work_area)
+        } else {
+            let mut ev = Vec::new();
+            for actor in &mut self.actors {
+                ev.extend(actor.toggle_sleep());
+            }
+            ev
+        };
+        if let Some(lead) = self.actors.first().map(|a| a.pet_id) {
+            self.dispatch_events(events, lead, now_ms);
+        }
+    }
+
+    fn dispatch_events(&mut self, events: Vec<PetTickEvent>, pet_id: PetId, now_ms: u64) {
+        for event in events {
+            match event {
+                PetTickEvent::EmitParticle(kind, x, y) => self.particles.spawn(kind, x, y),
+                PetTickEvent::PlaySfx(sfx) => {
+                    let _ =
+                        self.audio
+                            .play_sfx(pet_id, sfx, self.cache.audio_root.as_deref(), now_ms);
+                }
+            }
+        }
+    }
+
+    fn sorted_draw_indices(&self) -> Vec<usize> {
+        let mut indices: Vec<usize> = (0..self.actors.len()).collect();
+        indices.sort_by_key(|&idx| {
+            let actor = &self.actors[idx];
+            if actor.state == PetState::Drag {
+                3u8
+            } else if self.squad.is_locked(actor.pet_id) || actor.aquatic {
+                2u8
+            } else {
+                1u8
+            }
+        });
+        indices
+    }
+
+    fn hit_test_actor(&self, screen_x: i32, screen_y: i32) -> Option<PetId> {
+        let order = self.sorted_draw_indices();
+        for &idx in order.iter().rev() {
+            let actor = &self.actors[idx];
+            if !self.actor_is_visible(actor.pet_id) {
+                continue;
+            }
+            let (ax, ay) = actor.render_position();
+            let lx = screen_x - ax;
+            let ly = screen_y - ay;
+            if !(0..SPRITE_SIZE).contains(&lx) || !(0..SPRITE_SIZE).contains(&ly) {
+                continue;
+            }
+            let sprite = self.cache.sprite_for_actor(actor);
+            if sprite.hit_test(lx, ly, 32) {
+                return Some(actor.pet_id);
+            }
+        }
+        None
+    }
+
+    fn actor_is_visible(&self, pet_id: PetId) -> bool {
+        match self.leaps.iter().find(|l| l.pet_id == pet_id) {
+            Some(leap) => leap.started,
+            None => true,
+        }
+    }
+
+    fn step_leaps(&mut self, dt_ms: u32, now_ms: u64) {
+        if self.leaps.is_empty() {
+            return;
+        }
+        let mut sfx_events = Vec::new();
+        for leap in &mut self.leaps {
+            let (just_started, just_landed) = leap.advance(dt_ms);
+            if just_started {
+                self.particles.spawn(
+                    ParticleKind::Portal,
+                    leap.start_x + 32.0,
+                    leap.start_y + 32.0,
+                );
+                sfx_events.push((leap.pet_id, SfxEvent::Spawn));
+            }
+            if let Some(actor) = self.actors.iter_mut().find(|a| a.pet_id == leap.pet_id) {
+                if leap.is_in_flight() {
+                    let (px, py) = leap.position();
+                    actor.set_position(px as f32, py as f32);
+                    let facing = if leap.end_x >= leap.start_x {
+                        Facing::Right
+                    } else {
+                        Facing::Left
+                    };
+                    actor.set_scripted_state(PetState::Leap, facing);
+                    actor.advance_visuals_only(dt_ms);
+                } else if just_landed {
+                    actor.set_position(leap.end_x, leap.end_y);
+                    actor.set_scripted_state(PetState::Idle, actor.facing);
+                    let land_particle = if actor.aquatic {
+                        ParticleKind::Bubble
+                    } else {
+                        ParticleKind::Dust
+                    };
+                    self.particles
+                        .spawn(land_particle, leap.end_x + 32.0, leap.end_y + 58.0);
+                }
+            }
+        }
+
+        for (pid, sfx) in sfx_events {
+            let _ = self
+                .audio
+                .play_sfx(pid, sfx, self.cache.audio_root.as_deref(), now_ms);
+        }
+
+        self.leaps.retain(|l| !l.landed);
+    }
+
+    fn step_tick(&mut self, dt_ms: u32, now_ms: u64) {
+        self.step_leaps(dt_ms, now_ms);
+
+        let in_flight: Vec<PetId> = self.leaps.iter().map(|l| l.pet_id).collect();
+
+        if let Some((cx, cy)) = query_cursor_pos() {
+            let mut hover_events = Vec::new();
+            for actor in &mut self.actors {
+                if !in_flight.contains(&actor.pet_id) && !self.squad.is_locked(actor.pet_id) {
+                    for ev in actor.on_cursor_hover(cx, cy, now_ms) {
+                        hover_events.push((actor.pet_id, ev));
+                    }
+                }
+            }
+            for (pid, ev) in hover_events {
+                self.dispatch_events(vec![ev], pid, now_ms);
+            }
+        }
+
+        if self.is_squad_mode && self.actors.len() >= 2 {
+            let squad_events = self
+                .squad
+                .update(&mut self.actors, &in_flight, dt_ms, now_ms);
+            let owner = self
+                .squad
+                .active
+                .as_ref()
+                .and_then(|s| s.scene.participants().first().copied())
+                .unwrap_or(PetId::Kitten);
+            self.dispatch_events(squad_events, owner, now_ms);
+        } else if let Some(actor) = self.actors.first_mut() {
+            if !in_flight.contains(&actor.pet_id) {
+                let pet_id = actor.pet_id;
+                let events = actor.update(dt_ms, now_ms);
+                self.dispatch_events(events, pet_id, now_ms);
+            }
+        }
+
+        // Apply -6 dB audio ducking during multi-pet Squad Leap or Squad Feeding Frenzy.
+        let simultaneous_feeders = self
+            .actors
+            .iter()
+            .filter(|a| a.food.is_some() || a.state == PetState::Feed)
+            .count();
+        let should_duck =
+            (self.is_squad_mode && !self.leaps.is_empty()) || simultaneous_feeders >= 2;
+        self.audio.set_ducked(should_duck);
+
+        self.particles.update(dt_ms);
+    }
+
+    fn compose_bounding_frame(&self) -> Result<Option<(i32, i32, RgbaFrame)>, String> {
+        let mut min_x: Option<i32> = None;
+        let mut min_y: Option<i32> = None;
+        let mut max_x: Option<i32> = None;
+        let mut max_y: Option<i32> = None;
+
+        let mut include_rect = |rx: i32, ry: i32, rw: i32, rh: i32| {
+            min_x = Some(min_x.map_or(rx, |v| v.min(rx)));
+            min_y = Some(min_y.map_or(ry, |v| v.min(ry)));
+            max_x = Some(max_x.map_or(rx + rw, |v| v.max(rx + rw)));
+            max_y = Some(max_y.map_or(ry + rh, |v| v.max(ry + rh)));
+        };
+
+        for actor in &self.actors {
+            if !self.actor_is_visible(actor.pet_id) {
+                continue;
+            }
+            let (px, py) = actor.render_position();
+            include_rect(px, py, SPRITE_SIZE, SPRITE_SIZE);
+            if let Some(food) = &actor.food {
+                include_rect(
+                    food.x.round() as i32,
+                    food.y.round() as i32,
+                    FOOD_SIZE,
+                    FOOD_SIZE,
+                );
+            }
+        }
+
+        if let Some((px0, py0, px1, py1)) = self.particles.bounding_rect() {
+            include_rect(px0, py0, (px1 - px0).max(1), (py1 - py0).max(1));
+        }
+
+        let (Some(x0), Some(y0), Some(x1), Some(y1)) = (min_x, min_y, max_x, max_y) else {
+            return Ok(None);
+        };
+
+        let origin_x = x0 - CANVAS_PADDING;
+        let origin_y = y0 - CANVAS_PADDING;
+        let width = ((x1 + CANVAS_PADDING) - origin_x).max(1) as u32;
+        let height = ((y1 + CANVAS_PADDING) - origin_y).max(1) as u32;
+        let mut canvas = RgbaFrame::new_transparent(width, height)?;
+
+        let draw_order = self.sorted_draw_indices();
+        for idx in draw_order {
+            let actor = &self.actors[idx];
+            if !self.actor_is_visible(actor.pet_id) {
+                continue;
+            }
+            if let Some(food) = &actor.food {
+                if let Some(bundle) = self.cache.bundles.get(&actor.pet_id) {
+                    canvas.blit_over(
+                        &bundle.food,
+                        food.x.round() as i32 - origin_x,
+                        food.y.round() as i32 - origin_y,
+                    );
+                }
+            }
+            let sprite = self.cache.sprite_for_actor(actor);
+            let (px, py) = actor.render_position();
+            canvas.blit_over(&sprite, px - origin_x, py - origin_y);
+        }
+
+        self.particles
+            .composite_onto(&mut canvas, origin_x, origin_y);
+        Ok(Some((origin_x, origin_y, canvas)))
+    }
 }
 
 fn run() -> Result<(), String> {
-    let pet_id = parse_pet_arg(env::args().skip(1))?;
-    let (walk_speed, is_aquatic, hover_height_px, assets) = load_pet_bundle(pet_id);
+    let args = parse_args(env::args().skip(1))?;
 
+    let _instance_guard = match SingleInstanceGuard::acquire()? {
+        Some(guard) => guard,
+        None => return Ok(()),
+    };
+    let ipc = IpcServer::start()?;
     let work_area = query_primary_work_area()?;
-    let mut actor = PetActor::new(
-        pet_id,
-        work_area,
-        walk_speed,
-        is_aquatic,
-        hover_height_px,
-        assets.manifest.clone(),
-    );
-    let mut particles = ParticleSystem::new();
-    let mut audio = AudioEngine::new();
+
+    let mut runtime = EngineRuntime::new(work_area);
+    if !args.ipc_mode {
+        if args.squad {
+            runtime.spawn_immediate_squad();
+        } else {
+            runtime.spawn_immediate_single(args.pet_id);
+        }
+    }
 
     let ico_path = resolve_repo_asset(Path::new("assets/icons/tray_icon.ico"));
     let mut tray = TrayController::new(ico_path.as_deref())?;
 
-    let (rx, ry) = actor.render_position();
-    let overlay = OverlayWindow::create(
-        rx - SPRITE_OFFSET_X,
-        ry - SPRITE_OFFSET_Y,
-        CANVAS_W as i32,
-        CANVAS_H as i32,
-    )?;
+    let overlay = OverlayWindow::create(work_area.left, work_area.top, 64, 64)?;
     overlay.set_click_through(false);
 
-    let initial = compose_canvas(&actor, &particles, &assets)?;
-    overlay.render_frame(rx - SPRITE_OFFSET_X, ry - SPRITE_OFFSET_Y, &initial)?;
-    overlay.set_visible(true);
+    if let Some((ox, oy, initial)) = runtime.compose_bounding_frame()? {
+        overlay.render_frame(ox, oy, &initial)?;
+        overlay.set_visible(true);
+    }
 
     let start = Instant::now();
     let mut last_tick = start;
-    let mut drag_anchor: Option<(i32, i32, f32, f32)> = None;
-    let mut drag_moved = false;
+    let mut is_visible = !runtime.actors.is_empty();
 
     overlay.run_event_loop(TICK_MS, || {
         let now = Instant::now();
@@ -85,23 +565,19 @@ fn run() -> Result<(), String> {
         let now_ms = now.duration_since(start).as_millis() as u64;
         last_tick = now;
 
+        for cmd in ipc.poll_commands() {
+            if !runtime.handle_ipc_command(cmd, now_ms) {
+                return false;
+            }
+        }
+
         for action in tray.poll_actions() {
             match action {
-                TrayAction::FeedPet => actor.drop_food(),
-                TrayAction::ToggleMute => audio.set_muted(tray.is_muted()),
-                TrayAction::SetVolume(pct) => audio.set_volume_percent(pct),
+                TrayAction::FeedPet => runtime.trigger_feed(),
+                TrayAction::ToggleMute => runtime.audio.set_muted(tray.is_muted()),
+                TrayAction::SetVolume(pct) => runtime.audio.set_volume_percent(pct),
                 TrayAction::OpenCli => launch_deskpals_cli(),
-                TrayAction::ToggleSleep => {
-                    let sleep_events = actor.toggle_sleep();
-                    dispatch_events(
-                        sleep_events,
-                        pet_id,
-                        &mut particles,
-                        &mut audio,
-                        assets.audio_root.as_deref(),
-                        now_ms,
-                    );
-                }
+                TrayAction::ToggleSleep => runtime.trigger_sleep(now_ms),
                 TrayAction::Exit => return false,
             }
         }
@@ -109,143 +585,119 @@ fn run() -> Result<(), String> {
         for mouse in overlay.poll_mouse_events() {
             match mouse {
                 MouseEvent::LeftDown { screen_x, screen_y } => {
-                    drag_anchor = Some((screen_x, screen_y, actor.x, actor.y));
-                    drag_moved = false;
+                    if let Some(pid) = runtime.hit_test_actor(screen_x, screen_y) {
+                        if let Some(actor) = runtime.actors.iter().find(|a| a.pet_id == pid) {
+                            runtime.drag = Some(DragSession {
+                                pet_id: pid,
+                                start_cursor_x: screen_x,
+                                start_cursor_y: screen_y,
+                                start_actor_x: actor.x,
+                                start_actor_y: actor.y,
+                                moved: false,
+                            });
+                        }
+                    }
                 }
                 MouseEvent::DragMove { screen_x, screen_y } => {
-                    if let Some((sx, sy, ax, ay)) = drag_anchor {
-                        let dx = screen_x - sx;
-                        let dy = screen_y - sy;
-                        if !drag_moved && (dx * dx + dy * dy) >= 25 {
-                            drag_moved = true;
-                            actor.on_drag_start();
+                    if let Some(drag) = &mut runtime.drag {
+                        let dx = screen_x - drag.start_cursor_x;
+                        let dy = screen_y - drag.start_cursor_y;
+                        let pid = drag.pet_id;
+                        if !drag.moved && (dx * dx + dy * dy) >= 25 {
+                            drag.moved = true;
+                            runtime.squad.abort_for_user_action(pid);
+                            if let Some(actor) = runtime.actors.iter_mut().find(|a| a.pet_id == pid)
+                            {
+                                actor.on_drag_start();
+                            }
                         }
-                        if drag_moved {
-                            actor.on_drag_move(ax + dx as f32, ay + dy as f32);
+                        if drag.moved {
+                            let target_x = drag.start_actor_x + dx as f32;
+                            let target_y = drag.start_actor_y + dy as f32;
+                            if let Some(actor) = runtime.actors.iter_mut().find(|a| a.pet_id == pid)
+                            {
+                                actor.on_drag_move(target_x, target_y);
+                            }
                         }
                     }
                 }
                 MouseEvent::LeftUp { .. } => {
-                    if drag_moved {
-                        actor.on_drag_end();
-                    } else if drag_anchor.is_some() {
-                        let click_events = actor.on_click(now_ms);
-                        dispatch_events(
-                            click_events,
-                            pet_id,
-                            &mut particles,
-                            &mut audio,
-                            assets.audio_root.as_deref(),
-                            now_ms,
-                        );
+                    if let Some(drag) = runtime.drag.take() {
+                        let pid = drag.pet_id;
+                        runtime.squad.abort_for_user_action(pid);
+                        if drag.moved {
+                            if let Some(actor) = runtime.actors.iter_mut().find(|a| a.pet_id == pid)
+                            {
+                                actor.on_drag_end();
+                            }
+                        } else {
+                            let click_events = runtime
+                                .actors
+                                .iter_mut()
+                                .find(|a| a.pet_id == pid)
+                                .map(|a| a.on_click(now_ms))
+                                .unwrap_or_default();
+                            runtime.dispatch_events(click_events, pid, now_ms);
+                        }
                     }
-                    drag_anchor = None;
-                    drag_moved = false;
                 }
             }
         }
 
-        if let Some((cx, cy)) = query_cursor_pos() {
-            let hover_events = actor.on_cursor_hover(cx, cy, now_ms);
-            dispatch_events(
-                hover_events,
-                pet_id,
-                &mut particles,
-                &mut audio,
-                assets.audio_root.as_deref(),
-                now_ms,
-            );
+        runtime.step_tick(dt_ms, now_ms);
+
+        match runtime.compose_bounding_frame() {
+            Ok(Some((ox, oy, frame))) => {
+                if !is_visible {
+                    overlay.set_visible(true);
+                    is_visible = true;
+                }
+                let _ = overlay.render_frame(ox, oy, &frame);
+            }
+            Ok(None) if is_visible => {
+                overlay.set_visible(false);
+                is_visible = false;
+            }
+            _ => {}
         }
 
-        let tick_events = actor.update(dt_ms, now_ms);
-        dispatch_events(
-            tick_events,
-            pet_id,
-            &mut particles,
-            &mut audio,
-            assets.audio_root.as_deref(),
-            now_ms,
-        );
-        particles.update(dt_ms);
-
-        if let Ok(frame) = compose_canvas(&actor, &particles, &assets) {
-            let (px, py) = actor.render_position();
-            let _ = overlay.render_frame(px - SPRITE_OFFSET_X, py - SPRITE_OFFSET_Y, &frame);
-        }
         true
     });
 
     Ok(())
 }
 
-fn dispatch_events(
-    events: Vec<PetTickEvent>,
-    pet_id: PetId,
-    particles: &mut ParticleSystem,
-    audio: &mut AudioEngine,
-    audio_root: Option<&Path>,
-    now_ms: u64,
-) {
-    for event in events {
-        match event {
-            PetTickEvent::EmitParticle(kind, x, y) => particles.spawn(kind, x, y),
-            PetTickEvent::PlaySfx(sfx) => {
-                let _ = audio.play_sfx(pet_id, sfx, audio_root, now_ms);
-            }
-        }
-    }
-}
-
-fn compose_canvas(
-    actor: &PetActor,
-    particles: &ParticleSystem,
-    assets: &PetAssets,
-) -> Result<RgbaFrame, String> {
-    let mut canvas = RgbaFrame::new_transparent(CANVAS_W, CANVAS_H)?;
-    let (pet_x, pet_y) = actor.render_position();
-    let origin_x = pet_x - SPRITE_OFFSET_X;
-    let origin_y = pet_y - SPRITE_OFFSET_Y;
-
-    if let Some(food) = &actor.food {
-        let fx = food.x.round() as i32 - origin_x;
-        let fy = food.y.round() as i32 - origin_y;
-        canvas.blit_over(&assets.food, fx, fy);
-    }
-
-    let (row, col) = actor.current_sheet_cell();
-    let mut sprite = assets
-        .sheet
-        .as_ref()
-        .and_then(|sheet| {
-            RgbaFrame::from_spritesheet_rgba(&sheet.pixels, sheet.width, sheet.height, col, row)
-                .ok()
-        })
-        .unwrap_or_else(|| procedural_fallback_frame(actor.pet_id));
-
-    if actor.facing == Facing::Left {
-        sprite = sprite.flip_horizontal();
-    }
-    canvas.blit_over(&sprite, SPRITE_OFFSET_X, SPRITE_OFFSET_Y);
-    particles.composite_onto(&mut canvas, origin_x, origin_y);
-    Ok(canvas)
-}
-
-fn parse_pet_arg<I>(mut args: I) -> Result<PetId, String>
+fn parse_args<I>(mut args: I) -> Result<EngineArgs, String>
 where
     I: Iterator<Item = String>,
 {
+    let mut pet_id = DEFAULT_PET;
+    let mut squad = false;
+    let mut ipc_mode = false;
+
     while let Some(arg) = args.next() {
-        if arg == "--pet" {
-            let value = args
-                .next()
-                .ok_or_else(|| "missing pet id after --pet".to_string())?;
-            return PetId::from_id(&value).ok_or_else(|| format!("unknown pet id '{value}'"));
+        match arg.as_str() {
+            "--pet" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| "missing pet id after --pet".to_string())?;
+                pet_id =
+                    PetId::from_id(&value).ok_or_else(|| format!("unknown pet id '{value}'"))?;
+            }
+            "--squad" => squad = true,
+            "--ipc" => ipc_mode = true,
+            other => return Err(format!("unknown engine argument '{other}'")),
         }
     }
-    Ok(DEFAULT_PET)
+
+    Ok(EngineArgs {
+        pet_id,
+        squad,
+        ipc_mode,
+    })
 }
 
-fn load_pet_bundle(pet_id: PetId) -> (f32, bool, u16, PetAssets) {
+fn load_pet_bundle_with_registry(pet_id: PetId, registry: Option<&PetRegistry>) -> PetBundle {
     let mut walk_speed = 90.0;
     let mut aquatic = pet_id.is_aquatic();
     let mut hover_height_px = if aquatic { 18 } else { 0 };
@@ -253,42 +705,38 @@ fn load_pet_bundle(pet_id: PetId) -> (f32, bool, u16, PetAssets) {
     let mut manifest = None;
     let mut food = None;
 
-    if let Some(reg_path) = resolve_repo_asset(Path::new("config/pets_registry.json")) {
-        if let Ok(registry) = PetRegistry::load_from_path(&reg_path) {
-            if let Some(meta) = registry.get(pet_id) {
-                walk_speed = meta.walk_speed_px_per_sec;
-                aquatic = meta.aquatic;
-                hover_height_px = meta.hover_height_px;
+    if let Some(meta) = registry.and_then(|reg| reg.get(pet_id)) {
+        walk_speed = meta.walk_speed_px_per_sec;
+        aquatic = meta.aquatic;
+        hover_height_px = meta.hover_height_px;
 
-                if let Some(sheet_path) = resolve_repo_asset(Path::new(&meta.spritesheet)) {
-                    if let Ok(img) = image::open(&sheet_path) {
-                        let rgba = img.to_rgba8();
-                        let (w, h) = rgba.dimensions();
-                        sheet = RgbaFrame::new(w, h, rgba.into_raw()).ok();
-                    }
-                }
-                if let Some(anim_path) = resolve_repo_asset(Path::new(&meta.anim_manifest)) {
-                    manifest = PetAnimationManifest::load_from_path(&anim_path).ok();
-                }
-                if let Some(food_path) = resolve_repo_asset(Path::new(&meta.favorite_food_sprite)) {
-                    if let Ok(img) = image::open(&food_path) {
-                        let rgba = img.to_rgba8();
-                        let (w, h) = rgba.dimensions();
-                        food = RgbaFrame::new(w, h, rgba.into_raw()).ok();
-                    }
-                }
+        if let Some(sheet_path) = resolve_repo_asset(Path::new(&meta.spritesheet)) {
+            if let Ok(img) = image::open(&sheet_path) {
+                let rgba = img.to_rgba8();
+                let (w, h) = rgba.dimensions();
+                sheet = RgbaFrame::new(w, h, rgba.into_raw()).ok();
+            }
+        }
+        if let Some(anim_path) = resolve_repo_asset(Path::new(&meta.anim_manifest)) {
+            manifest = PetAnimationManifest::load_from_path(&anim_path).ok();
+        }
+        if let Some(food_path) = resolve_repo_asset(Path::new(&meta.favorite_food_sprite)) {
+            if let Ok(img) = image::open(&food_path) {
+                let rgba = img.to_rgba8();
+                let (w, h) = rgba.dimensions();
+                food = RgbaFrame::new(w, h, rgba.into_raw()).ok();
             }
         }
     }
 
-    let audio_root = resolve_repo_dir(Path::new("assets/audio"));
-    let assets = PetAssets {
+    PetBundle {
+        walk_speed,
+        aquatic,
+        hover_height_px,
         sheet,
         manifest,
         food: food.unwrap_or_else(|| procedural_food_frame(pet_id)),
-        audio_root,
-    };
-    (walk_speed, aquatic, hover_height_px, assets)
+    }
 }
 
 fn resolve_repo_asset(relative: &Path) -> Option<PathBuf> {
@@ -322,5 +770,49 @@ fn launch_deskpals_cli() {
         .unwrap_or_else(|| Path::new("deskpals.exe"));
     if let Err(err) = Command::new(program).spawn() {
         eprintln!("failed to launch {}: {err}", program.display());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_single_squad_and_ipc_flags() {
+        let args = parse_args(["--ipc", "--squad"].into_iter().map(String::from)).unwrap();
+        assert_eq!(
+            args,
+            EngineArgs {
+                pet_id: DEFAULT_PET,
+                squad: true,
+                ipc_mode: true,
+            }
+        );
+
+        let pet_args =
+            parse_args(["--pet", "brazil_turtle"].into_iter().map(String::from)).unwrap();
+        assert_eq!(
+            pet_args,
+            EngineArgs {
+                pet_id: PetId::BrazilTurtle,
+                squad: false,
+                ipc_mode: false,
+            }
+        );
+    }
+
+    #[test]
+    fn bounding_frame_composites_all_six_squad_pets() {
+        let wa = WorkArea {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1032,
+        };
+        let mut runtime = EngineRuntime::new(wa);
+        runtime.spawn_immediate_squad();
+        let (_, _, frame) = runtime.compose_bounding_frame().unwrap().unwrap();
+        assert!(frame.width > 600);
+        assert!(frame.pixels.as_chunks::<4>().0.iter().any(|px| px[3] > 0));
     }
 }

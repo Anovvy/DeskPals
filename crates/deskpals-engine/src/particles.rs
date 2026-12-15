@@ -12,6 +12,16 @@ pub enum ParticleKind {
     Bubble,
     Dust,
     Portal,
+    FxLaugh,
+    FxWarmGlow,
+    FxTinyCloud,
+    FxLightbulb,
+    FxHeartEyes,
+    FxPoutPuff,
+    FxOverthinkSpiral,
+    FxQuestion,
+    FxBlueAlert,
+    FxChatBubble,
 }
 
 /// Active screen-space particle instance.
@@ -53,6 +63,16 @@ impl ParticleSystem {
             ParticleKind::Bubble => (sway * 0.6, -28.0, 1200),
             ParticleKind::Dust => (sway * 2.2, -14.0, 500),
             ParticleKind::Portal => (0.0, 0.0, 450),
+            ParticleKind::FxLaugh => (sway * 1.1, -24.0, 950),
+            ParticleKind::FxWarmGlow => (0.0, -10.0, 1300),
+            ParticleKind::FxTinyCloud => (sway * 0.4, -8.0, 1400),
+            ParticleKind::FxLightbulb => (0.0, -14.0, 1200),
+            ParticleKind::FxHeartEyes => (sway * 0.5, -26.0, 1100),
+            ParticleKind::FxPoutPuff => (sway * 1.4, -18.0, 950),
+            ParticleKind::FxOverthinkSpiral => (0.0, -12.0, 1350),
+            ParticleKind::FxQuestion => (0.0, -16.0, 1150),
+            ParticleKind::FxBlueAlert => (0.0, -20.0, 900),
+            ParticleKind::FxChatBubble => (sway * 0.3, -10.0, 1250),
         };
         self.particles.push(Particle {
             kind,
@@ -80,6 +100,23 @@ impl ParticleSystem {
     #[allow(dead_code)]
     pub fn active_count(&self) -> usize {
         self.particles.len()
+    }
+
+    /// Returns the screen bounding box `(min_x, min_y, max_x, max_y)` of alive particles.
+    pub fn bounding_rect(&self) -> Option<(i32, i32, i32, i32)> {
+        let mut iter = self.particles.iter();
+        let first = iter.next()?;
+        let mut min_x = first.x.floor() as i32 - 6;
+        let mut min_y = first.y.floor() as i32 - 6;
+        let mut max_x = first.x.ceil() as i32 + 6;
+        let mut max_y = first.y.ceil() as i32 + 6;
+        for p in iter {
+            min_x = min_x.min(p.x.floor() as i32 - 6);
+            min_y = min_y.min(p.y.floor() as i32 - 6);
+            max_x = max_x.max(p.x.ceil() as i32 + 6);
+            max_y = max_y.max(p.y.ceil() as i32 + 6);
+        }
+        Some((min_x, min_y, max_x, max_y))
     }
 
     /// Composites all alive particles onto `canvas` relative to `canvas_origin`.
@@ -139,6 +176,86 @@ fn particle_sprite(kind: ParticleKind) -> RgbaFrame {
             ],
             [139, 92, 246, 235],
             [196, 181, 253, 255],
+        ),
+        ParticleKind::FxLaugh => (
+            [
+                ".F....F.", "..F..F..", "F..HH..F", "..HHHH..", "F..HH..F", "..F..F..", ".F....F.",
+                "........",
+            ],
+            [250, 204, 21, 255],
+            [254, 240, 138, 255],
+        ),
+        ParticleKind::FxWarmGlow => (
+            [
+                "..HHHH..", ".HFFFFH.", "HF....FH", "HF.HH.FH", "HF.HH.FH", "HF....FH", ".HFFFFH.",
+                "..HHHH..",
+            ],
+            [251, 146, 60, 225],
+            [254, 215, 170, 245],
+        ),
+        ParticleKind::FxTinyCloud => (
+            [
+                "........", "..FFFF..", ".FHHHHF.", "FHHHHHHF", "FFFFFFFF", ".FFFFFF.", "........",
+                "........",
+            ],
+            [148, 163, 184, 235],
+            [226, 232, 240, 250],
+        ),
+        ParticleKind::FxLightbulb => (
+            [
+                "..FFFF..", ".FHHHHF.", "FHHHHHHF", "FHHHHHHF", ".FHHHHF.", "..FFFF..", "..HHHH..",
+                "........",
+            ],
+            [234, 179, 8, 255],
+            [254, 249, 195, 255],
+        ),
+        ParticleKind::FxHeartEyes => (
+            [
+                ".FF..FF.", "FHHFFHHF", "FFFFFFFF", ".FFFFFF.", "..FFFF..", "...FF...", "........",
+                "........",
+            ],
+            [244, 63, 94, 255],
+            [255, 228, 230, 255],
+        ),
+        ParticleKind::FxPoutPuff => (
+            [
+                "........", ".FF..FF.", "FHHFFHHF", "FHHHHHHF", ".FFFFFF.", "..FFFF..", "........",
+                "........",
+            ],
+            [251, 113, 133, 240],
+            [254, 205, 211, 255],
+        ),
+        ParticleKind::FxOverthinkSpiral => (
+            [
+                ".FFFFFF.", "F......F", "F.HHHH.F", "F.H..H.F", "F.H....F", "F.HHHHHF", ".FFFFFF.",
+                "........",
+            ],
+            [168, 85, 247, 245],
+            [233, 213, 255, 255],
+        ),
+        ParticleKind::FxQuestion => (
+            [
+                "..FFFF..", ".FHHHHF.", ".F...HF.", "...FFH..", "..FFH...", "........", "..FF....",
+                "........",
+            ],
+            [56, 189, 248, 255],
+            [224, 242, 254, 255],
+        ),
+        ParticleKind::FxBlueAlert => (
+            [
+                "...FF...", "..FHHF..", "..FHHF..", "..FHHF..", "...FF...", "........", "..FHHF..",
+                "........",
+            ],
+            [37, 99, 235, 255],
+            [147, 197, 253, 255],
+        ),
+        ParticleKind::FxChatBubble => (
+            [
+                ".FFFFFF.", "FHHHHHHF", "FH.HH.HF", "FHHHHHHF", "FFFFFFFF", ".FFFFF..", ".FF.....",
+                "........",
+            ],
+            [71, 85, 105, 245],
+            [248, 250, 252, 255],
         ),
     };
 
@@ -233,6 +350,32 @@ mod tests {
             let food = procedural_food_frame(pet);
             assert_eq!(food.width, 16);
             assert_eq!(food.height, 16);
+        }
+    }
+
+    #[test]
+    fn all_ten_squad_fx_particles_composite_visible_pixels() {
+        let kinds = [
+            ParticleKind::FxLaugh,
+            ParticleKind::FxWarmGlow,
+            ParticleKind::FxTinyCloud,
+            ParticleKind::FxLightbulb,
+            ParticleKind::FxHeartEyes,
+            ParticleKind::FxPoutPuff,
+            ParticleKind::FxOverthinkSpiral,
+            ParticleKind::FxQuestion,
+            ParticleKind::FxBlueAlert,
+            ParticleKind::FxChatBubble,
+        ];
+        for kind in kinds {
+            let mut sys = ParticleSystem::new();
+            sys.spawn(kind, 32.0, 32.0);
+            let mut canvas = RgbaFrame::new_transparent(64, 64).unwrap();
+            sys.composite_onto(&mut canvas, 0, 0);
+            assert!(
+                canvas.pixels.as_chunks::<4>().0.iter().any(|px| px[3] > 0),
+                "expected visible pixels for {kind:?}"
+            );
         }
     }
 }
