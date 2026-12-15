@@ -142,6 +142,105 @@ impl PetActor {
         (0, 0)
     }
 
+    /// Returns true when user input or urgent self-state prevents SquadDirector hijacking.
+    pub fn is_user_busy(&self) -> bool {
+        self.state == PetState::Drag
+            || self.falling_from_drag
+            || self.food.is_some()
+            || self.going_to_sleep
+            || self.state == PetState::Sleep
+            || self.feed_remaining_ms > 0
+    }
+
+    /// Sets horizontal and vertical coordinates explicitly (used during Terminal Leap flights).
+    pub fn set_position(&mut self, x: f32, y: f32) {
+        self.x = self.work_area.clamp_x(x.round() as i32, SPRITE_SIZE) as f32;
+        self.y = y;
+    }
+
+    /// Applies a choreographed state and facing direction while resetting animation timing if changed.
+    pub fn set_scripted_state(&mut self, state: PetState, facing: Facing) {
+        self.facing = facing;
+        self.set_state(state);
+        self.phase_timer_ms = 2200;
+    }
+
+    /// Advances only spritesheet animation and aquatic hover bobbing for externally driven scenes.
+    pub fn advance_visuals_only(&mut self, dt_ms: u32) {
+        let dt_sec = dt_ms as f32 / 1000.0;
+        self.advance_animation(dt_ms);
+        if self.aquatic {
+            self.bob_phase_rad = (self.bob_phase_rad + dt_sec * 2.8) % std::f32::consts::TAU;
+        }
+    }
+
+    /// Steps horizontally toward `target_x`, returning true when within 4 pixels.
+    pub fn step_scripted_walk_toward(
+        &mut self,
+        target_x: f32,
+        speed_mult: f32,
+        dt_ms: u32,
+        fast: bool,
+    ) -> bool {
+        let clamped_target = self.work_area.clamp_x(target_x.round() as i32, SPRITE_SIZE) as f32;
+        let dx = clamped_target - self.x;
+        let dt_sec = dt_ms as f32 / 1000.0;
+        if dx.abs() <= 4.0 {
+            self.x = clamped_target;
+            self.advance_visuals_only(dt_ms);
+            return true;
+        }
+        self.move_horizontally(dx, speed_mult, dt_sec, fast);
+        self.advance_visuals_only(dt_ms);
+        (clamped_target - self.x).abs() <= 4.0
+    }
+
+    /// Drops favorite food at an explicit horizontal screen coordinate.
+    pub fn drop_food_at(&mut self, world_x: f32) {
+        self.going_to_sleep = false;
+        self.reaction_remaining_ms = 0;
+        let food_x = self.work_area.clamp_x(world_x.round() as i32, FOOD_SIZE) as f32;
+        let target_y = if self.aquatic {
+            self.resting_y + 24.0
+        } else {
+            (self.work_area.taskbar_top() - FOOD_SIZE).max(self.work_area.top) as f32
+        };
+        let start_y = (target_y - 96.0).max(self.work_area.top as f32);
+
+        self.food = Some(FoodDrop {
+            x: food_x,
+            y: start_y,
+            target_y,
+            vy: 0.0,
+            landed: false,
+        });
+    }
+
+    /// Walks to `target_x` and falls asleep once reached.
+    pub fn begin_sleep_at(&mut self, target_x: f32) {
+        if self.state == PetState::Sleep {
+            return;
+        }
+        self.food = None;
+        self.feed_remaining_ms = 0;
+        self.reaction_remaining_ms = 0;
+        self.going_to_sleep = true;
+        self.sleep_target_x = self.work_area.clamp_x(target_x.round() as i32, SPRITE_SIZE) as f32;
+        self.set_state(self.move_state(false));
+    }
+
+    /// Wakes the pet immediately if sleeping or walking to sleep.
+    pub fn wake_up(&mut self) -> Vec<PetTickEvent> {
+        let mut events = Vec::new();
+        if self.state == PetState::Sleep || self.going_to_sleep {
+            self.going_to_sleep = false;
+            self.set_state(PetState::Idle);
+            self.phase_timer_ms = 2200;
+            events.push(PetTickEvent::PlaySfx(SfxEvent::Wake));
+        }
+        events
+    }
+
     /// Toggles smooth Go-to-Sleep (walks gently to nearest taskbar corner) or wakes up.
     pub fn toggle_sleep(&mut self) -> Vec<PetTickEvent> {
         let mut events = Vec::new();
