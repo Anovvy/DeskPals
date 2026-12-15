@@ -1,7 +1,7 @@
 //! Ratatui rendering for the DeskPals banner, Code Entry, Single Showcase, and Squad Showcase.
 
 use crate::app::{App, Screen};
-use crate::preview::render_pet_idle_preview;
+use crate::preview::{render_pet_cli_preview, STAGE_BG};
 use deskpals_core::{is_using_demo_codes, PetId, PetMetadata};
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -119,14 +119,14 @@ fn render_single_showcase(frame: &mut Frame, area: Rect, app: &App) {
         .constraints([Constraint::Percentage(48), Constraint::Percentage(52)])
         .split(vertical[0]);
 
-    // Fit IDLE half-block sprite cleanly inside the left preview panel.
-    let inner_w = columns[0].width.saturating_sub(2).clamp(12, 32) as u32;
-    let inner_h_px = (columns[0].height.saturating_sub(2) * 2).clamp(12, 32) as u32;
-    let side = inner_w.min(inner_h_px);
-    let sprite_text = render_pet_idle_preview(pet, side, side);
+    // Fit tight-cropped CLI preview cleanly inside the left stage panel with dark slate contrast.
+    let max_cols = columns[0].width.saturating_sub(2).max(8) as u32;
+    let max_rows = columns[0].height.saturating_sub(2).max(4) as u32;
+    let sprite_text = render_pet_cli_preview(pet, max_cols, max_rows);
 
     let preview = Paragraph::new(sprite_text)
         .alignment(Alignment::Center)
+        .style(Style::default().bg(STAGE_BG))
         .block(rounded_block(
             format!(" {} — IDLE ", pet.display_name),
             Color::Cyan,
@@ -228,10 +228,9 @@ fn render_squad_card(frame: &mut Frame, area: Rect, pet: &PetMetadata, is_active
         format!(" {} ", pet.display_name)
     };
 
-    let avail_w = area.width.saturating_sub(2) as u32;
-    let avail_h_px = (area.height.saturating_sub(4) * 2).max(6) as u32;
-    let side = avail_w.min(avail_h_px).clamp(8, 22);
-    let preview = render_pet_idle_preview(pet, side, side);
+    let max_cols = area.width.saturating_sub(2).max(8) as u32;
+    let max_rows = area.height.saturating_sub(4).max(4) as u32;
+    let preview = render_pet_cli_preview(pet, max_cols, max_rows);
 
     let mut lines = preview.lines;
     let tag = if pet.aquatic { " [Aquatic]" } else { "" };

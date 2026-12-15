@@ -19,7 +19,6 @@ const TIER3_QUIET_MAX_MS: u32 = 720_000;
 const TIER3_PARADE_MIN_MS: u32 = 720_000;
 const TIER3_PARADE_MAX_MS: u32 = 1_200_000;
 const STAGE_SEPARATION_BUFFER_PX: f32 = 120.0;
-const SOFT_SEPARATION_MIN_PX: f32 = 96.0;
 const KAKAK_MAX_TURTLE_TRAVEL_PX: f32 = 220.0;
 const DUET_PARTNER_OFFSET_PX: f32 = 104.0;
 
@@ -356,13 +355,12 @@ impl SquadDirector {
             self.try_start_next_scene(actors, in_flight);
         }
 
-        // Update unlocked autonomous actors normally and keep unlocked wanderers softly separated.
+        // Update unlocked autonomous actors normally so pets can stroll freely past each other.
         for actor in actors.iter_mut() {
             if !in_flight.contains(&actor.pet_id) && !self.is_locked(actor.pet_id) {
                 events.extend(actor.update(dt_ms, now_ms));
             }
         }
-        self.apply_soft_separation(actors, in_flight);
 
         events
     }
@@ -544,36 +542,6 @@ impl SquadDirector {
                         self.rand_range(GLOBAL_COOLDOWN_MIN_MS, GLOBAL_COOLDOWN_MAX_MS);
                 } else {
                     self.active = Some(active);
-                }
-            }
-        }
-    }
-
-    fn apply_soft_separation(&self, actors: &mut [PetActor], in_flight: &[PetId]) {
-        let len = actors.len();
-        for i in 0..len {
-            for j in (i + 1)..len {
-                let id_a = actors[i].pet_id;
-                let id_b = actors[j].pet_id;
-                if in_flight.contains(&id_a)
-                    || in_flight.contains(&id_b)
-                    || self.is_locked(id_a)
-                    || self.is_locked(id_b)
-                    || actors[i].is_user_busy()
-                    || actors[j].is_user_busy()
-                {
-                    continue;
-                }
-                let dx = actors[j].x - actors[i].x;
-                if dx.abs() < SOFT_SEPARATION_MIN_PX {
-                    let nudge = (SOFT_SEPARATION_MIN_PX - dx.abs()) * 0.12;
-                    let push = if dx >= 0.0 { nudge } else { -nudge };
-                    let wa_a = actors[i].work_area;
-                    let wa_b = actors[j].work_area;
-                    actors[i].x =
-                        wa_a.clamp_x((actors[i].x - push).round() as i32, SPRITE_SIZE) as f32;
-                    actors[j].x =
-                        wa_b.clamp_x((actors[j].x + push).round() as i32, SPRITE_SIZE) as f32;
                 }
             }
         }
@@ -875,6 +843,28 @@ mod tests {
         assert_eq!(
             SquadScene::SiblingBanter.priority(),
             ScenePriority::Tier1Normal
+        );
+    }
+
+    #[test]
+    fn unlocked_squad_pets_pass_through_each_other_freely() {
+        let wa = test_work_area();
+        let mut actors = make_squad_actors(wa);
+        actors[0].x = 400.0;
+        actors[1].x = 450.0;
+
+        let mut director = SquadDirector::new(11);
+        director.global_cooldown_ms = 60_000;
+
+        for step in 0..25 {
+            actors[0].step_scripted_walk_toward(560.0, 1.0, 100, false);
+            actors[1].step_scripted_walk_toward(340.0, 1.0, 100, false);
+            director.update(&mut actors, &[], 100, step * 100);
+        }
+
+        assert!(
+            actors[0].x > actors[1].x,
+            "expected pets to cross paths freely without wedging"
         );
     }
 }
