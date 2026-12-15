@@ -8,10 +8,21 @@ use std::path::{Path, PathBuf};
 
 const ALPHA_THRESHOLD: u8 = 128;
 
-/// Loads the `128x128` `IDLE` RGBA frame for `pet`, falling back to a procedural avatar
-/// when the spritesheet PNG or `anim.json` is not yet present on disk.
+/// High-contrast dark slate stage background so dark pets stand out cleanly in CLI cards.
+pub const STAGE_BG: Color = Color::Rgb(30, 35, 50);
+
+/// Loads the tight-cropped CLI preview (`42x34`) or falls back to the `128x128` `IDLE` frame
+/// (and finally a procedural avatar when disk assets are absent).
 pub fn load_idle_frame(pet: &PetMetadata) -> RgbaImage {
-    try_load_idle_from_disk(pet).unwrap_or_else(|| procedural_idle_frame(pet.pet_id))
+    try_load_cli_preview_from_disk(pet)
+        .or_else(|| try_load_idle_from_disk(pet))
+        .unwrap_or_else(|| procedural_idle_frame(pet.pet_id))
+}
+
+fn try_load_cli_preview_from_disk(pet: &PetMetadata) -> Option<RgbaImage> {
+    let rel = format!("assets/cli/cli_preview_{}.png", pet.pet_id.as_str());
+    let path = resolve_asset_path(&rel)?;
+    Some(image::open(path).ok()?.to_rgba8())
 }
 
 fn resolve_asset_path(relative: &str) -> Option<PathBuf> {
@@ -50,10 +61,22 @@ fn try_load_idle_from_disk(pet: &PetMetadata) -> Option<RgbaImage> {
 
 /// Renders an RGBA frame into colored ANSI half-block (`▀`) `Text` scaled to `target_width`
 /// columns by `target_height_px` pixels (producing `target_height_px / 2` terminal rows).
+#[allow(dead_code)]
 pub fn rgba_to_half_block_scaled(
     frame: &RgbaImage,
     target_width: u32,
     target_height_px: u32,
+) -> Text<'static> {
+    rgba_to_half_block_with_bg(frame, target_width, target_height_px, None)
+}
+
+/// Renders an RGBA frame into colored ANSI half-block (`▀`) `Text`, filling transparent pixels
+/// with `stage_bg` when provided.
+pub fn rgba_to_half_block_with_bg(
+    frame: &RgbaImage,
+    target_width: u32,
+    target_height_px: u32,
+    stage_bg: Option<Color>,
 ) -> Text<'static> {
     let src_w = frame.width();
     let src_h = frame.height();
@@ -76,7 +99,7 @@ pub fn rgba_to_half_block_scaled(
             let src_x = (px * src_w) / target_width;
             let top = frame.get_pixel(src_x, src_y_top).0;
             let bot = frame.get_pixel(src_x, src_y_bot).0;
-            let (ch, style) = half_block_cell(top, bot);
+            let (ch, style) = half_block_cell_on_bg(top, bot, stage_bg);
 
             if run_style == Some(style) {
                 run_text.push(ch);
@@ -97,19 +120,37 @@ pub fn rgba_to_half_block_scaled(
     Text::from(lines)
 }
 
-/// Loads (or synthesizes) the `IDLE` frame for `pet` and renders it as half-block `Text`.
-pub fn render_pet_idle_preview(
-    pet: &PetMetadata,
-    target_width: u32,
-    target_height_px: u32,
-) -> Text<'static> {
+/// Renders the best available preview (`assets/cli/` `42x34` or fallback) preserving aspect ratio
+/// inside `max_cols` × `max_rows` terminal cells against [`STAGE_BG`].
+pub fn render_pet_cli_preview(pet: &PetMetadata, max_cols: u32, max_rows: u32) -> Text<'static> {
     let frame = load_idle_frame(pet);
-    rgba_to_half_block_scaled(&frame, target_width, target_height_px)
+    let src_w = frame.width().max(1);
+    let src_h = frame.height().max(2);
+    let avail_w = max_cols.max(2);
+    let avail_h = (max_rows.saturating_mul(2)).max(2);
+
+    let scale = (avail_w as f32 / src_w as f32)
+        .min(avail_h as f32 / src_h as f32)
+        .min(1.0);
+    let target_w = ((src_w as f32 * scale).round() as u32).clamp(2, avail_w);
+    let mut target_h = ((src_h as f32 * scale).round() as u32).clamp(2, avail_h);
+    target_h -= target_h % 2;
+    if target_h < 2 {
+        target_h = 2;
+    }
+
+    rgba_to_half_block_with_bg(&frame, target_w, target_h, Some(STAGE_BG))
 }
 
-fn half_block_cell(top: [u8; 4], bot: [u8; 4]) -> (char, Style) {
+fn half_block_cell_on_bg(top: [u8; 4], bot: [u8; 4], stage_bg: Option<Color>) -> (char, Style) {
     let top_vis = top[3] >= ALPHA_THRESHOLD;
     let bot_vis = bot[3] >= ALPHA_THRESHOLD;
+    let bg_apply = |mut style: Style| {
+        if let Some(bg) = stage_bg {
+            style = style.bg(bg);
+        }
+        style
+    };
 
     match (top_vis, bot_vis) {
         (true, true) => (
@@ -118,9 +159,15 @@ fn half_block_cell(top: [u8; 4], bot: [u8; 4]) -> (char, Style) {
                 .fg(Color::Rgb(top[0], top[1], top[2]))
                 .bg(Color::Rgb(bot[0], bot[1], bot[2])),
         ),
-        (true, false) => ('▀', Style::default().fg(Color::Rgb(top[0], top[1], top[2]))),
-        (false, true) => ('▄', Style::default().fg(Color::Rgb(bot[0], bot[1], bot[2]))),
-        (false, false) => (' ', Style::default()),
+        (true, false) => (
+            '▀',
+            bg_apply(Style::default().fg(Color::Rgb(top[0], top[1], top[2]))),
+        ),
+        (false, true) => (
+            '▄',
+            bg_apply(Style::default().fg(Color::Rgb(bot[0], bot[1], bot[2]))),
+        ),
+        (false, false) => (' ', bg_apply(Style::default())),
     }
 }
 
@@ -401,5 +448,25 @@ mod tests {
         let found = resolve_asset_path("config/pets_registry.json")
             .or_else(|| resolve_asset_path("../../config/pets_registry.json"));
         assert!(found.is_some());
+    }
+
+    #[test]
+    fn cli_preview_assets_load_and_render_with_stage_bg() {
+        let registry = deskpals_core::PetRegistry::from_json_str(include_str!(
+            "../../../config/pets_registry.json"
+        ))
+        .expect("registry parses");
+        for pet_id in PetId::ALL {
+            let meta = registry.get(pet_id).expect("pet metadata");
+            let text = render_pet_cli_preview(meta, 42, 17);
+            assert!(!text.lines.is_empty());
+            assert!(text.lines.len() <= 17);
+            let has_stage_bg = text.lines.iter().any(|line| {
+                line.spans
+                    .iter()
+                    .any(|span| span.style.bg == Some(STAGE_BG))
+            });
+            assert!(has_stage_bg, "expected STAGE_BG on preview for {pet_id}");
+        }
     }
 }
