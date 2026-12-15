@@ -1,0 +1,31 @@
+# Local-only planning drafts and reference media (kept private / out of public Git)
+deskpals_project_build_plan_rust.md
+deskpals_squad_plan.md
+deskpals_pet_*_plan_*.md
+refs/
+
+# Local secrets and environment overrides
+.env
+.env.*
+!.env.example
+
+# Rust / Cargo build outputs
+/target/
+**/*.rs.bk
+*.pdb
+
+# Python asset pipeline tooling caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Release / packaging outputs and OS/IDE clutter
+dist/
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
