@@ -1,4 +1,18 @@
-//! Shared domain models, configuration, and verification helpers for DeskPals.
+//! Shared domain models, registry, compile-time code verification, profiles, and IPC for DeskPals.
+
+pub mod anim;
+pub mod auth;
+pub mod ipc;
+pub mod pet;
+pub mod profile;
+pub mod registry;
+
+pub use anim::{AnimationSpec, LoopMode, PetAnimationManifest, SPRITE_CELL_PX};
+pub use auth::{derive_code_hash, is_using_demo_codes, verify_personal_code};
+pub use ipc::{EngineCommand, EngineResponse, TerminalRect, PIPE_NAME, SINGLE_INSTANCE_MUTEX};
+pub use pet::{CoreError, PetId, PetState};
+pub use profile::UserProfile;
+pub use registry::{PetMetadata, PetRegistry};
 
 /// Returns the current workspace package version.
 pub fn version() -> &'static str {

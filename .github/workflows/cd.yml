@@ -9,6 +9,10 @@ on:
         description: "SemVer tag created by release-please"
         required: true
         type: string
+    secrets:
+      DESKPALS_CODE_MAP:
+        description: "JSON mapping of personal codes to pet IDs for compile-time hash embedding"
+        required: false
   push:
     tags:
       - "v*.*.*"
@@ -46,8 +50,11 @@ jobs:
       - name: Package zip archive and SHA256 checksums
         id: package
         shell: pwsh
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $tag = if ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } else { "${{ github.ref_name }}" }
+          $tag = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_RELEASE_TAG)) { $env:INPUT_RELEASE_TAG } else { $env:REF_NAME }
           New-Item -ItemType Directory -Force -Path dist/stage | Out-Null
           Copy-Item target/release/deskpals.exe dist/stage/
           Copy-Item target/release/deskpals-engine.exe dist/stage/
@@ -76,7 +83,8 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.package.outputs.tag }}
+          ZIP_PATH: ${{ steps.package.outputs.zip_path }}
         run: |
-          $tag = "${{ steps.package.outputs.tag }}"
-          gh release upload $tag "${{ steps.package.outputs.zip_path }}" "dist/SHA256SUMS.txt" --clobber
+          gh release upload "$env:RELEASE_TAG" "$env:ZIP_PATH" "dist/SHA256SUMS.txt" --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
