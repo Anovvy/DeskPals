@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/Anovvy/DeskPals/compare/v0.3.0...v0.4.0) (2026-12-15)
+
+
+### Features
+
+* **engine:** add pet FSM, particle overlay, and rodio cooldown audio engine ([ee42cd4](https://github.com/Anovvy/DeskPals/commit/ee42cd44f4dce6e199f34a31ce3005eb7e1fa943))
+* **engine:** wire Win32 mouse interaction, compositing, and tray actions ([ab9a8b1](https://github.com/Anovvy/DeskPals/commit/ab9a8b1b791d536499d746728a67f875d27cc102))
+
 ## [0.3.0](https://github.com/Anovvy/DeskPals/compare/v0.2.0...v0.3.0) (2026-12-15)
 
 
