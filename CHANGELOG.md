@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.5.0](https://github.com/Anovvy/DeskPals/compare/v0.4.0...v0.5.0) (2026-12-15)
+
+
+### Features
+
+* add black_cat sprites and audio ([76bc88d](https://github.com/Anovvy/DeskPals/commit/76bc88d3ab54cf6240d4136b3dfa3d8c4d0311bf))
+* add black_dog sprites and audio ([aad7be5](https://github.com/Anovvy/DeskPals/commit/aad7be5a4519148f3fc77bdc6da18b5a655b56fe))
+* add brazil_turtle sprites and audio ([f47cd18](https://github.com/Anovvy/DeskPals/commit/f47cd18e323eedf18c4578109529539c439feed7))
+* add fat_cat spritesheet and audio ([e7b980a](https://github.com/Anovvy/DeskPals/commit/e7b980a5b7380c2c085e0f2fa9b939cae7d6365a))
+* add kitten spritesheet and audio ([ced2e4e](https://github.com/Anovvy/DeskPals/commit/ced2e4ed7d5b1e1fcbbd60c01da6dba9dd2d3298))
+* add nemo clownfish spritesheet and audio ([a435cd8](https://github.com/Anovvy/DeskPals/commit/a435cd890c6d1635cd328c707c7cf0411e82de85))
+* add tray icon and FX icons ([e1f9f86](https://github.com/Anovvy/DeskPals/commit/e1f9f864ec7bf269abc6b8ebb1147e97b3d69fc9))
+* **assets:** regenerate fat_cat chonky ginger pixel art and audio ([b971c74](https://github.com/Anovvy/DeskPals/commit/b971c74fe6ff3b35a0f576fa4a3ec0759c5b6539))
+* **assets:** regenerate kitten tuxedo bicolor pixel art and audio ([0660cf5](https://github.com/Anovvy/DeskPals/commit/0660cf58a1131826474cb87558a85df8822cdfd8))
+* **assets:** regenerate nemo clownfish pixel art and audio ([539b33a](https://github.com/Anovvy/DeskPals/commit/539b33a03a3b3f616ffb13bc8e8f6c7860a888e6))
+* **assets:** regenerate tray icon and 16x16 FX icons ([d3cfa82](https://github.com/Anovvy/DeskPals/commit/d3cfa82df76af121f1c3bd5e4861f4a3c05ec95f))
+* **assets:** replace Batch 1 with 128x128 HD sprites and organic CC0 WAVs ([f8d4c9b](https://github.com/Anovvy/DeskPals/commit/f8d4c9b068d95d181d472459943999783413cca8))
+* **assets:** replace Batch 2 with 128x128 HD goldfish/cat/kitten sprites and organic CC0 WAVs ([780a638](https://github.com/Anovvy/DeskPals/commit/780a638a5a1c6f1c0474cf98482c76622685a833))
+* **cli:** add Win32 terminal launcher and Named Pipe IPC client ([256aa84](https://github.com/Anovvy/DeskPals/commit/256aa84b321191a81c5844bb94945bccfdeef6b0))
+* **engine:** add Named Pipe IPC server and staggered Terminal Leap ([fb7bb32](https://github.com/Anovvy/DeskPals/commit/fb7bb32d0b8b35c57dcc91e926ef08ce9441637d))
+* **engine:** implement SquadDirector fairness choreography and multi-pet loop ([826abc3](https://github.com/Anovvy/DeskPals/commit/826abc3fc96f393ec51989b4f1403ca737ade4e6))
+* regenerate black_cat spritesheet, food, and audio from refs ([1a076d0](https://github.com/Anovvy/DeskPals/commit/1a076d0d264ee752c482943119b5b4dd14b3d607))
+* regenerate black_dog spritesheet, food, and audio from refs ([7111d88](https://github.com/Anovvy/DeskPals/commit/7111d88ce5f07b7b86199eb56fc773152d45b651))
+* regenerate brazil_turtle spritesheet, food, and audio from refs ([ae51811](https://github.com/Anovvy/DeskPals/commit/ae51811bbb4a86c298f1760de8a3b445db8c1c49))
+
 ## [0.4.0](https://github.com/Anovvy/DeskPals/compare/v0.3.0...v0.4.0) (2026-12-15)
 
 
