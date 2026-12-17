@@ -36,18 +36,45 @@ if (Test-Path -LiteralPath $InstallDir) {
     Write-Info "Installation directory '$InstallDir' not found; skipping."
 }
 
+function Remove-FromUserPathValue([string]$CurrentPath, [string]$Directory) {
+    $normalized = $Directory.TrimEnd("\")
+    $escapedDir = [regex]::Escape($normalized)
+    $gluedPattern = "(?i)$escapedDir\\?(?=$|[A-Za-z]:\\|\\\\)"
+    $cleanSegments = New-Object System.Collections.Generic.List[string]
+
+    if (-not [string]::IsNullOrWhiteSpace($CurrentPath)) {
+        foreach ($rawSeg in @($CurrentPath -split ";")) {
+            if ([string]::IsNullOrWhiteSpace($rawSeg)) {
+                continue
+            }
+
+            $trimmedSeg = $rawSeg.Trim()
+            if ($trimmedSeg.TrimEnd("\").Equals($normalized, [System.StringComparison]::OrdinalIgnoreCase)) {
+                continue
+            } elseif ($trimmedSeg -match $gluedPattern) {
+                $parts = [regex]::Split($trimmedSeg, $gluedPattern)
+                foreach ($part in @($parts)) {
+                    if (-not [string]::IsNullOrWhiteSpace($part)) {
+                        $cleanSegments.Add($part.Trim())
+                    }
+                }
+            } else {
+                $cleanSegments.Add($trimmedSeg)
+            }
+        }
+    }
+
+    return ($cleanSegments.ToArray() -join ";")
+}
+
 if (-not $SkipPathUpdate) {
     $normalized = $InstallDir.TrimEnd("\")
     $currentUserPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not [string]::IsNullOrWhiteSpace($currentUserPath)) {
-        $filtered = $currentUserPath -split ";" | Where-Object {
-            (-not [string]::IsNullOrWhiteSpace($_)) -and
-            (-not $_.TrimEnd("\").Equals($normalized, [System.StringComparison]::OrdinalIgnoreCase))
-        }
-        $updated = $filtered -join ";"
+        $updated = Remove-FromUserPathValue -CurrentPath $currentUserPath -Directory $normalized
         if ($updated -ne $currentUserPath) {
             [Environment]::SetEnvironmentVariable("Path", $updated, "User")
-            Write-Info "Removed '$InstallDir' from User PATH."
+            Write-Info "Removed '$normalized' from User PATH."
         }
     }
 }

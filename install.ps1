@@ -44,30 +44,82 @@ function Stop-RunningEngine {
     }
 }
 
-function Add-ToUserPath([string]$Directory) {
+function Merge-UserPath([string]$CurrentPath, [string]$Directory) {
     $normalized = $Directory.TrimEnd("\")
-    $currentUserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    $segments = @()
-    if (-not [string]::IsNullOrWhiteSpace($currentUserPath)) {
-        $segments = $currentUserPath -split ";" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    }
-
+    $escapedDir = [regex]::Escape($normalized)
+    $gluedPattern = "(?i)$escapedDir\\?(?=$|[A-Za-z]:\\|\\\\)"
+    $cleanSegments = New-Object System.Collections.Generic.List[string]
     $alreadyPresent = $false
-    foreach ($seg in $segments) {
-        if ($seg.TrimEnd("\").Equals($normalized, [System.StringComparison]::OrdinalIgnoreCase)) {
-            $alreadyPresent = $true
-            break
+    $repaired = $false
+
+    if (-not [string]::IsNullOrWhiteSpace($CurrentPath)) {
+        foreach ($rawSeg in @($CurrentPath -split ";")) {
+            if ([string]::IsNullOrWhiteSpace($rawSeg)) {
+                continue
+            }
+
+            $trimmedSeg = $rawSeg.Trim()
+            if ($trimmedSeg.TrimEnd("\").Equals($normalized, [System.StringComparison]::OrdinalIgnoreCase)) {
+                if (-not $alreadyPresent) {
+                    $cleanSegments.Add($normalized)
+                    $alreadyPresent = $true
+                } else {
+                    $repaired = $true
+                }
+            } elseif ($trimmedSeg -match $gluedPattern) {
+                $repaired = $true
+                $parts = [regex]::Split($trimmedSeg, $gluedPattern)
+                foreach ($part in @($parts)) {
+                    if (-not [string]::IsNullOrWhiteSpace($part)) {
+                        $cleanSegments.Add($part.Trim())
+                    }
+                }
+            } else {
+                $cleanSegments.Add($trimmedSeg)
+            }
         }
     }
 
     if (-not $alreadyPresent) {
-        $updated = ($segments + $Directory) -join ";"
-        [Environment]::SetEnvironmentVariable("Path", $updated, "User")
-        Write-Info "Added '$Directory' to your User PATH."
+        $cleanSegments.Add($normalized)
     }
 
-    if (-not ($env:PATH -split ";" | Where-Object { $_.TrimEnd("\").Equals($normalized, [System.StringComparison]::OrdinalIgnoreCase) })) {
-        $env:PATH = "$Directory;$env:PATH"
+    $updated = $cleanSegments.ToArray() -join ";"
+    return [PSCustomObject]@{
+        Path     = $updated
+        Changed  = ($updated -ne $CurrentPath)
+        Repaired = $repaired
+        Added    = (-not $alreadyPresent)
+    }
+}
+
+function Add-ToUserPath([string]$Directory) {
+    $normalized = $Directory.TrimEnd("\")
+    $currentUserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if ($null -eq $currentUserPath) {
+        $currentUserPath = ""
+    }
+
+    $result = Merge-UserPath -CurrentPath $currentUserPath -Directory $normalized
+    if ($result.Changed) {
+        [Environment]::SetEnvironmentVariable("Path", $result.Path, "User")
+        if ($result.Repaired) {
+            Write-Info "Repaired malformed User PATH entry and registered '$normalized'."
+        } else {
+            Write-Info "Added '$normalized' to your User PATH."
+        }
+    }
+
+    $sessionSegments = @($env:PATH -split ";" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $inSession = $false
+    foreach ($seg in $sessionSegments) {
+        if ($seg.Trim().TrimEnd("\").Equals($normalized, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $inSession = $true
+            break
+        }
+    }
+    if (-not $inSession) {
+        $env:PATH = "$normalized;$env:PATH"
     }
 }
 
