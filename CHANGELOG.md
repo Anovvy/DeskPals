@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/Anovvy/DeskPals/compare/v0.7.0...v0.7.1) (2026-12-17)
+
+
+### Fixes
+
+* **installer:** prevent single-entry User PATH concatenation and auto-repair ([df19014](https://github.com/Anovvy/DeskPals/commit/df190143f9d81af619d4c55c067e0fe9f06fd205))
+* **installer:** prevent single-entry User PATH concatenation and auto… ([19adef7](https://github.com/Anovvy/DeskPals/commit/19adef7841d93d08fc1b676667fb0c01b6ac1b5e))
+
 ## [0.7.0](https://github.com/Anovvy/DeskPals/compare/v0.6.0...v0.7.0) (2026-12-15)
 
 
