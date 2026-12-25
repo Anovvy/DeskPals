@@ -6,7 +6,7 @@ mod launcher;
 mod preview;
 mod ui;
 
-use app::{App, LaunchAction};
+use app::{App, LaunchAction, StartMode};
 use clap::Parser;
 use cli::{Cli, Command};
 use crossterm::event::{self, Event};
@@ -90,9 +90,9 @@ fn launch_tui_mode(
     registry: PetRegistry,
     profile: Option<UserProfile>,
     profile_path: Option<PathBuf>,
-    start_squad: bool,
+    start_mode: StartMode,
 ) -> ExitCode {
-    let mut app = App::new(registry.clone(), profile, profile_path, start_squad);
+    let mut app = App::new(registry.clone(), profile, profile_path, start_mode);
     match run_tui(&mut app) {
         Ok(Some(action)) => {
             if let Err(err) = launcher::launch_and_handoff(action) {
@@ -149,8 +149,23 @@ fn main() -> ExitCode {
             }
         }
         Some(Command::Squad { roam: false }) => {
-            launch_tui_mode(_registry, profile, profile_path, true)
+            launch_tui_mode(_registry, profile, profile_path, StartMode::Squad)
         }
-        None => launch_tui_mode(_registry, profile, profile_path, false),
+        Some(Command::Duo { roam }) => {
+            if !profile.as_ref().is_some_and(|p| p.active_pet.is_duo()) {
+                eprintln!("Duo mode is not unlocked for the current profile.");
+                return ExitCode::FAILURE;
+            }
+            if roam {
+                if let Err(err) = launcher::launch_and_handoff(LaunchAction::RoamDuo) {
+                    eprintln!("{err}");
+                    return ExitCode::FAILURE;
+                }
+                ExitCode::SUCCESS
+            } else {
+                launch_tui_mode(_registry, profile, profile_path, StartMode::Duo)
+            }
+        }
+        None => launch_tui_mode(_registry, profile, profile_path, StartMode::Normal),
     }
 }

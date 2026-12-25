@@ -73,7 +73,7 @@ impl SquadScene {
             Self::SilentSignal => &[PetId::BlackCat, PetId::Kitten],
             Self::ReliableBackup => &[PetId::BlackCat, PetId::Nemo],
             Self::QuietStrength => &[PetId::BrazilTurtle, PetId::BlackCat],
-            Self::SquadParade => &PetId::ALL,
+            Self::SquadParade => &PetId::SQUAD,
         }
     }
 }

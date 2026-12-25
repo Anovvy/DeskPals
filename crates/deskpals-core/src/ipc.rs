@@ -54,8 +54,10 @@ pub enum EngineCommand {
         pet_id: PetId,
         terminal_rect: TerminalRect,
     },
-    /// Spawn all 6 pets via staggered Squad Terminal Leap from `terminal_rect`.
+    /// Spawn all 6 Squad pets via staggered Squad Terminal Leap from `terminal_rect`.
     SpawnSquad { terminal_rect: TerminalRect },
+    /// Spawn the hidden Duo pair (`tepig` + `oshawott`) via Duo Terminal Leap from `terminal_rect`.
+    SpawnDuo { terminal_rect: TerminalRect },
     /// Drop favorite food for active pet(s).
     FeedAll,
     /// Toggle sleep state for active pet(s).
@@ -146,5 +148,16 @@ mod tests {
         };
         let resp_line = resp.to_json_line().expect("serialize response");
         assert_eq!(EngineResponse::from_json_line(&resp_line).unwrap(), resp);
+
+        let duo_cmd = EngineCommand::SpawnDuo {
+            terminal_rect: TerminalRect {
+                left: 10,
+                top: 20,
+                right: 410,
+                bottom: 320,
+            },
+        };
+        let duo_line = duo_cmd.to_json_line().expect("serialize duo command");
+        assert_eq!(EngineCommand::from_json_line(&duo_line).unwrap(), duo_cmd);
     }
 }

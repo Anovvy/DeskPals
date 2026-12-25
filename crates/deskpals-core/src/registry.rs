@@ -24,7 +24,46 @@ pub struct PetMetadata {
     pub expected_frames: u32,
 }
 
-/// Public registry of all 6 official DeskPals pets (contains zero friend codes).
+impl PetMetadata {
+    /// Returns canonical public metadata for hidden Duo pets when not yet listed in `pets_registry.json`.
+    pub fn default_hidden_duo(pet_id: PetId) -> Option<Self> {
+        match pet_id {
+            PetId::Tepig => Some(Self {
+                pet_id: PetId::Tepig,
+                display_name: "Tepig".to_string(),
+                species: "Fire Pig".to_string(),
+                aquatic: false,
+                hover_height_px: 0,
+                walk_speed_px_per_sec: 102.0,
+                favorite_food_name: "Roasted Berry".to_string(),
+                favorite_food_sprite: "assets/pets/tepig/food_roasted_berry.png".to_string(),
+                spritesheet: "assets/pets/tepig/spritesheet_tepig.png".to_string(),
+                anim_manifest: "assets/pets/tepig/anim.json".to_string(),
+                audio_dir: "assets/audio/tepig".to_string(),
+                expected_rows: 10,
+                expected_frames: 58,
+            }),
+            PetId::Oshawott => Some(Self {
+                pet_id: PetId::Oshawott,
+                display_name: "Oshawott".to_string(),
+                species: "Sea Otter".to_string(),
+                aquatic: false,
+                hover_height_px: 0,
+                walk_speed_px_per_sec: 96.0,
+                favorite_food_name: "Poke Puff".to_string(),
+                favorite_food_sprite: "assets/pets/oshawott/food_poke_puff.png".to_string(),
+                spritesheet: "assets/pets/oshawott/spritesheet_oshawott.png".to_string(),
+                anim_manifest: "assets/pets/oshawott/anim.json".to_string(),
+                audio_dir: "assets/audio/oshawott".to_string(),
+                expected_rows: 10,
+                expected_frames: 58,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// Public registry of official Squad pets (and optional hidden Duo entries; zero secret codes).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PetRegistry {
     pub schema_version: u32,
@@ -95,7 +134,7 @@ impl PetRegistry {
             }
         }
 
-        for required in PetId::ALL {
+        for required in PetId::SQUAD {
             if !seen.contains(&required) {
                 return Err(CoreError::InvalidConfig(format!(
                     "Missing registry entry for {required}"
@@ -108,6 +147,13 @@ impl PetRegistry {
     /// Finds the metadata record for `pet_id`.
     pub fn get(&self, pet_id: PetId) -> Option<&PetMetadata> {
         self.pets.iter().find(|pet| pet.pet_id == pet_id)
+    }
+
+    /// Finds `pet_id` in the registry, falling back to canonical metadata for hidden Duo pets.
+    pub fn get_or_hidden_default(&self, pet_id: PetId) -> Option<PetMetadata> {
+        self.get(pet_id)
+            .cloned()
+            .or_else(|| PetMetadata::default_hidden_duo(pet_id))
     }
 
     /// Returns the total expected spritesheet frames across all pets.

@@ -25,6 +25,12 @@ pub enum Command {
         #[arg(long)]
         roam: bool,
     },
+    /// Open the hidden Duo Showcase (`tepig` & `oshawott`), or roam immediately with `--roam`.
+    Duo {
+        /// Immediately launch the Duo pair without opening the showcase TUI.
+        #[arg(long)]
+        roam: bool,
+    },
 }
 
 #[cfg(test)]
@@ -51,5 +57,15 @@ mod tests {
         let roam = Cli::try_parse_from(["deskpals", "squad", "--roam"])
             .expect("squad --roam should parse");
         assert_eq!(roam.command, Some(Command::Squad { roam: true }));
+    }
+
+    #[test]
+    fn parses_duo_with_and_without_roam_flag() {
+        let showcase = Cli::try_parse_from(["deskpals", "duo"]).expect("duo should parse");
+        assert_eq!(showcase.command, Some(Command::Duo { roam: false }));
+
+        let roam =
+            Cli::try_parse_from(["deskpals", "duo", "--roam"]).expect("duo --roam should parse");
+        assert_eq!(roam.command, Some(Command::Duo { roam: true }));
     }
 }

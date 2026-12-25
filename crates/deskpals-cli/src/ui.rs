@@ -29,6 +29,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         Screen::CodeEntry => render_code_entry(frame, chunks[1], app),
         Screen::SingleShowcase => render_single_showcase(frame, chunks[1], app),
         Screen::SquadShowcase => render_squad_showcase(frame, chunks[1], app),
+        Screen::DuoShowcase => render_duo_showcase(frame, chunks[1], app),
     }
 }
 
@@ -112,7 +113,7 @@ fn render_single_showcase(frame: &mut Frame, area: Rect, app: &App) {
     // Fit tight-cropped CLI preview cleanly inside the left stage panel with dark slate contrast.
     let max_cols = columns[0].width.saturating_sub(2).max(8) as u32;
     let max_rows = columns[0].height.saturating_sub(2).max(4) as u32;
-    let sprite_text = render_pet_cli_preview(pet, max_cols, max_rows);
+    let sprite_text = render_pet_cli_preview(&pet, max_cols, max_rows);
 
     let preview = Paragraph::new(sprite_text)
         .alignment(Alignment::Center)
@@ -180,7 +181,7 @@ fn render_squad_showcase(frame: &mut Frame, area: Rect, app: &App) {
             .split(*row_area);
 
         for (col_idx, cell_area) in cols.iter().enumerate() {
-            let pet_id = PetId::ALL[row_idx * 3 + col_idx];
+            let pet_id = PetId::SQUAD[row_idx * 3 + col_idx];
             if let Some(pet) = app.registry.get(pet_id) {
                 let is_active = app.active_pet == Some(pet_id);
                 render_squad_card(frame, *cell_area, pet, is_active);
@@ -189,6 +190,63 @@ fn render_squad_showcase(frame: &mut Frame, area: Rect, app: &App) {
     }
 
     render_prompt_bar(frame, vertical[1], app, "");
+}
+
+fn render_duo_showcase(frame: &mut Frame, area: Rect, app: &App) {
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(12), Constraint::Length(5)])
+        .split(area);
+
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)])
+        .split(vertical[0]);
+
+    for (col_idx, cell_area) in cols.iter().enumerate() {
+        let pet_id = PetId::DUO[col_idx];
+        if let Some(pet) = app.registry.get_or_hidden_default(pet_id) {
+            let is_active = app.active_pet == Some(pet_id);
+            render_duo_card(frame, *cell_area, &pet, is_active);
+        }
+    }
+
+    render_prompt_bar(frame, vertical[1], app, "");
+}
+
+fn render_duo_card(frame: &mut Frame, area: Rect, pet: &PetMetadata, is_active: bool) {
+    let border_color = if is_active {
+        Color::Yellow
+    } else if pet.pet_id == PetId::Tepig {
+        Color::LightRed
+    } else {
+        Color::LightCyan
+    };
+    let title = if is_active {
+        format!(" ★ {} ", pet.display_name)
+    } else {
+        format!(" {} ", pet.display_name)
+    };
+
+    let max_cols = area.width.saturating_sub(2).max(8) as u32;
+    let max_rows = area.height.saturating_sub(4).max(4) as u32;
+    let preview = render_pet_cli_preview(pet, max_cols, max_rows);
+
+    let mut lines = preview.lines;
+    lines.push(Line::from(Span::styled(
+        pet.species.clone(),
+        Style::default().fg(Color::Gray),
+    )));
+    lines.push(Line::from(Span::styled(
+        format!("Food: {}", pet.favorite_food_name),
+        Style::default().fg(Color::DarkGray),
+    )));
+
+    let card = Paragraph::new(Text::from(lines))
+        .alignment(Alignment::Center)
+        .style(Style::default().bg(STAGE_BG))
+        .block(rounded_block(title, border_color));
+    frame.render_widget(card, area);
 }
 
 fn render_squad_card(frame: &mut Frame, area: Rect, pet: &PetMetadata, is_active: bool) {
@@ -256,22 +314,24 @@ fn status_paragraph<'a>(app: &'a App, default_hint: &'a str, align: Alignment) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::StartMode;
     use deskpals_core::{PetRegistry, UserProfile};
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
 
     #[test]
-    fn renders_all_three_screens_without_panicking() {
+    fn renders_all_four_screens_without_panicking() {
         let registry =
             PetRegistry::from_json_str(include_str!("../../../config/pets_registry.json"))
                 .expect("repo registry must parse");
 
-        for (profile, start_squad) in [
-            (None, false),
-            (Some(UserProfile::new(PetId::BlackDog)), false),
-            (Some(UserProfile::new(PetId::Kitten)), true),
+        for (profile, start_mode) in [
+            (None, StartMode::Normal),
+            (Some(UserProfile::new(PetId::BlackDog)), StartMode::Normal),
+            (Some(UserProfile::new(PetId::Kitten)), StartMode::Squad),
+            (Some(UserProfile::new(PetId::Tepig)), StartMode::Duo),
         ] {
-            let app = App::new(registry.clone(), profile, None, start_squad);
+            let app = App::new(registry.clone(), profile, None, start_mode);
             let backend = TestBackend::new(100, 32);
             let mut terminal = Terminal::new(backend).expect("test terminal");
             terminal.draw(|frame| render(frame, &app)).expect("render");
@@ -288,16 +348,18 @@ mod tests {
             "Commands:",
             "deskpals roam",
             "deskpals squad",
+            "deskpals duo",
             "Demo mode",
             "Press Enter to unlock",
         ];
 
-        for (profile, start_squad) in [
-            (None, false),
-            (Some(UserProfile::new(PetId::BlackDog)), false),
-            (Some(UserProfile::new(PetId::Kitten)), true),
+        for (profile, start_mode) in [
+            (None, StartMode::Normal),
+            (Some(UserProfile::new(PetId::BlackDog)), StartMode::Normal),
+            (Some(UserProfile::new(PetId::Kitten)), StartMode::Squad),
+            (Some(UserProfile::new(PetId::Tepig)), StartMode::Duo),
         ] {
-            let app = App::new(registry.clone(), profile, None, start_squad);
+            let app = App::new(registry.clone(), profile, None, start_mode);
             let backend = TestBackend::new(100, 32);
             let mut terminal = Terminal::new(backend).expect("test terminal");
             terminal.draw(|frame| render(frame, &app)).expect("render");

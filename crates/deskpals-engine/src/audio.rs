@@ -1,6 +1,6 @@
 //! Lightweight `rodio` 8-bit WAV audio engine with per-event cooldowns and polyphony guard.
 
-use deskpals_core::PetId;
+use deskpals_core::{CoupleState, PetId};
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
 use std::collections::HashMap;
 use std::fs::File;
@@ -65,6 +65,32 @@ pub const fn sfx_filename(pet_id: PetId, event: SfxEvent) -> &'static str {
         (PetId::Kitten, SfxEvent::Sleep) => "purr_tiny.wav",
         (PetId::Kitten, SfxEvent::Special) => "play_chirp.wav",
         (PetId::Kitten, SfxEvent::Wake) => "mew_tiny.wav",
+
+        (PetId::Tepig, SfxEvent::Spawn) => "oink_leap.wav",
+        (PetId::Tepig, SfxEvent::Happy) => "snort_happy.wav",
+        (PetId::Tepig, SfxEvent::Feed) => "munch_berry.wav",
+        (PetId::Tepig, SfxEvent::Sleep) => "sleep_snore.wav",
+        (PetId::Tepig, SfxEvent::Special) => "ember_puff.wav",
+        (PetId::Tepig, SfxEvent::Wake) => "wake_chirp.wav",
+
+        (PetId::Oshawott, SfxEvent::Spawn) => "otter_chirp_leap.wav",
+        (PetId::Oshawott, SfxEvent::Happy) => "happy_squeak.wav",
+        (PetId::Oshawott, SfxEvent::Feed) => "nibble_puff.wav",
+        (PetId::Oshawott, SfxEvent::Sleep) => "sleep_sigh.wav",
+        (PetId::Oshawott, SfxEvent::Special) => "pout_hmph.wav",
+        (PetId::Oshawott, SfxEvent::Wake) => "otter_chirp_leap.wav",
+    }
+}
+
+/// Maps a romantic [`CoupleState`] to its planned organic `.wav` filename inside `assets/audio/duo/`.
+pub const fn couple_sfx_filename(state: CoupleState) -> &'static str {
+    match state {
+        CoupleState::CoupleHug => "hug_warm.wav",
+        CoupleState::CoupleNuzzle => "nuzzle_kiss.wav",
+        CoupleState::CoupleCuddleSleep => "cuddle_purr.wav",
+        CoupleState::CouplePoutComfort => "pout_comfort.wav",
+        CoupleState::CoupleShareSnack => "snack_share.wav",
+        CoupleState::CoupleLeanTogether => "hug_warm.wav",
     }
 }
 
@@ -78,6 +104,7 @@ pub struct AudioEngine {
     cooldown_ms: u64,
     max_polyphony: usize,
     last_played_ms: HashMap<(PetId, SfxEvent), u64>,
+    last_couple_played_ms: HashMap<CoupleState, u64>,
 }
 
 impl AudioEngine {
@@ -97,6 +124,7 @@ impl AudioEngine {
             cooldown_ms: DEFAULT_COOLDOWN_MS,
             max_polyphony: DEFAULT_MAX_POLYPHONY,
             last_played_ms: HashMap::new(),
+            last_couple_played_ms: HashMap::new(),
         }
     }
 
@@ -192,6 +220,48 @@ impl AudioEngine {
         true
     }
 
+    /// Attempts to play `<audio_root>/duo/<filename>` respecting cooldowns and polyphony.
+    pub fn play_couple_sfx(
+        &mut self,
+        state: CoupleState,
+        audio_root: Option<&Path>,
+        now_ms: u64,
+    ) -> bool {
+        self.sinks.retain(|sink| !sink.empty());
+        let allowed = match self.last_couple_played_ms.get(&state) {
+            Some(&prev) => now_ms.saturating_sub(prev) >= self.cooldown_ms,
+            None => true,
+        };
+        if self.muted || !allowed || self.sinks.len() >= self.max_polyphony {
+            return false;
+        }
+        let Some(root) = audio_root else {
+            return false;
+        };
+        let path = root.join("duo").join(couple_sfx_filename(state));
+        if !path.is_file() {
+            return false;
+        }
+        let Some((_, handle)) = &self.output else {
+            self.last_couple_played_ms.insert(state, now_ms);
+            return false;
+        };
+        let Ok(file) = File::open(&path) else {
+            return false;
+        };
+        let Ok(source) = Decoder::new(BufReader::new(file)) else {
+            return false;
+        };
+        let Ok(sink) = Sink::try_new(handle) else {
+            return false;
+        };
+        sink.set_volume(self.effective_gain());
+        sink.append(source);
+        self.sinks.push(sink);
+        self.last_couple_played_ms.insert(state, now_ms);
+        true
+    }
+
     fn refresh_active_sink_volumes(&mut self) {
         self.sinks.retain(|sink| !sink.empty());
         let gain = self.effective_gain();
@@ -226,6 +296,9 @@ mod tests {
                 let name = sfx_filename(pet, event);
                 assert!(name.ends_with(".wav"));
             }
+        }
+        for state in CoupleState::ALL {
+            assert!(couple_sfx_filename(state).ends_with(".wav"));
         }
     }
 

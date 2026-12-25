@@ -17,6 +17,8 @@ fn pet_variant_from_id(id: &str) -> Option<&'static str> {
         "nemo" => Some("PetId::Nemo"),
         "fat_cat" => Some("PetId::FatCat"),
         "kitten" => Some("PetId::Kitten"),
+        "tepig" => Some("PetId::Tepig"),
+        "oshawott" => Some("PetId::Oshawott"),
         _ => None,
     }
 }
@@ -41,6 +43,8 @@ fn demo_entries() -> Vec<(String, &'static str)> {
         ("demo_nemo".to_string(), "PetId::Nemo"),
         ("demo_fat_cat".to_string(), "PetId::FatCat"),
         ("demo_kitten".to_string(), "PetId::Kitten"),
+        ("demo_tepig".to_string(), "PetId::Tepig"),
+        ("demo_oshawott".to_string(), "PetId::Oshawott"),
     ]
 }
 

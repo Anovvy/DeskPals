@@ -14,10 +14,16 @@ pub const SQUAD_LEAP_ORDER: [PetId; 6] = [
     PetId::BrazilTurtle,
 ];
 
+/// Canonical staggered Duo launch order (`220ms` step).
+pub const DUO_LEAP_ORDER: [PetId; 2] = [PetId::Tepig, PetId::Oshawott];
+
 const SQUAD_STAGGER_MS: u32 = 200;
+const DUO_STAGGER_MS: u32 = 220;
 const SINGLE_LEAP_DURATION_MS: u32 = 520;
 const SQUAD_LEAP_DURATION_MS: u32 = 420;
+const DUO_LEAP_DURATION_MS: u32 = 460;
 const SQUAD_SPREAD_SPACING_PX: i32 = 128;
+const DUO_LANDING_HALF_OFFSET_PX: i32 = 72;
 
 /// Active parabolic trajectory for one pet jumping out of the terminal portal.
 #[derive(Debug, Clone)]
@@ -159,6 +165,43 @@ where
         .collect()
 }
 
+/// Builds 2 staggered parabolic trajectories for the hidden Duo pair (`tepig` left, `oshawott` right).
+pub fn build_duo_leaps(
+    work_area: WorkArea,
+    terminal: TerminalRect,
+    sprite_size: i32,
+) -> Vec<LeapTrajectory> {
+    let origin = leap_origin(work_area, terminal, sprite_size, sprite_size);
+    let end_y = pet_resting_y(work_area, sprite_size, false, 0);
+
+    DUO_LEAP_ORDER
+        .iter()
+        .enumerate()
+        .map(|(idx, &pet_id)| {
+            let offset_px = if idx == 0 {
+                -DUO_LANDING_HALF_OFFSET_PX
+            } else {
+                DUO_LANDING_HALF_OFFSET_PX
+            };
+            let end_x = work_area.clamp_x(origin.0 + offset_px, sprite_size);
+            let delay_ms = (idx as u32) * DUO_STAGGER_MS;
+            LeapTrajectory {
+                pet_id,
+                delay_remaining_ms: delay_ms,
+                elapsed_ms: 0,
+                duration_ms: DUO_LEAP_DURATION_MS,
+                start_x: origin.0 as f32,
+                start_y: origin.1 as f32,
+                end_x: end_x as f32,
+                end_y: end_y as f32,
+                arc_peak_px: 145.0,
+                started: delay_ms == 0,
+                landed: false,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,5 +290,24 @@ mod tests {
         let (started_last, _) = leaps[5].advance(1000);
         assert!(started_last);
         assert!(leaps[5].is_in_flight());
+    }
+
+    #[test]
+    fn duo_leaps_stagger_tepig_and_oshawott_side_by_side() {
+        let wa = sample_work_area();
+        let term = sample_terminal();
+        let mut leaps = build_duo_leaps(wa, term, 128);
+        assert_eq!(leaps.len(), 2);
+        assert_eq!(leaps[0].pet_id, PetId::Tepig);
+        assert_eq!(leaps[1].pet_id, PetId::Oshawott);
+        assert!(leaps[0].started);
+        assert!(!leaps[1].started);
+        assert_eq!(leaps[1].delay_remaining_ms, DUO_STAGGER_MS);
+        assert!(leaps[0].end_x < leaps[1].end_x);
+        assert_eq!(leaps[0].end_y, leaps[1].end_y);
+
+        let (started_second, _) = leaps[1].advance(DUO_STAGGER_MS);
+        assert!(started_second);
+        assert!(leaps[1].is_in_flight());
     }
 }

@@ -347,11 +347,26 @@ impl PetActor {
             return events;
         }
 
+        if self.pet_id == PetId::Oshawott && self.click_timestamps_ms.len() > 3 {
+            self.click_timestamps_ms.clear();
+            self.set_state(PetState::ScalchopPout);
+            self.reaction_remaining_ms = 2400;
+            events.push(PetTickEvent::EmitParticle(
+                ParticleKind::FxPoutPuff,
+                self.x + 64.0,
+                self.y + 18.0,
+            ));
+            events.push(PetTickEvent::PlaySfx(SfxEvent::Special));
+            return events;
+        }
+
         let reaction_state = match self.pet_id {
             PetId::BlackDog => PetState::BellyRub,
             PetId::BrazilTurtle => PetState::ShellHide,
             PetId::Nemo => PetState::Happy,
-            PetId::BlackCat | PetId::FatCat | PetId::Kitten => PetState::Purr,
+            PetId::BlackCat | PetId::FatCat | PetId::Kitten | PetId::Tepig | PetId::Oshawott => {
+                PetState::Purr
+            }
         };
         self.set_state(reaction_state);
         self.reaction_remaining_ms = REACTION_DURATION_MS;
@@ -463,6 +478,26 @@ impl PetActor {
                     self.set_state(PetState::Roll);
                     self.reaction_remaining_ms = 1300;
                     events.push(PetTickEvent::PlaySfx(SfxEvent::Sleep));
+                }
+                PetId::Tepig => {
+                    self.set_state(PetState::EmberPuff);
+                    self.reaction_remaining_ms = 1100;
+                    events.push(PetTickEvent::EmitParticle(
+                        ParticleKind::FxWarmGlow,
+                        self.x + 84.0,
+                        self.y + 42.0,
+                    ));
+                    events.push(PetTickEvent::PlaySfx(SfxEvent::Special));
+                }
+                PetId::Oshawott => {
+                    self.set_state(PetState::Purr);
+                    self.reaction_remaining_ms = 1200;
+                    events.push(PetTickEvent::EmitParticle(
+                        ParticleKind::Bubble,
+                        self.x + 64.0,
+                        self.y + 28.0,
+                    ));
+                    events.push(PetTickEvent::PlaySfx(SfxEvent::Happy));
                 }
                 PetId::BlackDog | PetId::BrazilTurtle => {}
             }
@@ -713,7 +748,7 @@ impl PetActor {
             };
         }
         match self.pet_id {
-            PetId::BlackDog => PetState::Run,
+            PetId::BlackDog | PetId::Tepig | PetId::Oshawott => PetState::Run,
             PetId::Nemo => PetState::Dart,
             PetId::Kitten => PetState::Zoomies,
             PetId::BlackCat | PetId::BrazilTurtle | PetId::FatCat => PetState::Walk,
@@ -722,7 +757,7 @@ impl PetActor {
 
     const fn signature_idle_state(&self) -> PetState {
         match self.pet_id {
-            PetId::BlackDog => PetState::Sit,
+            PetId::BlackDog | PetId::Tepig | PetId::Oshawott => PetState::Sit,
             PetId::BlackCat => PetState::Groom,
             PetId::BrazilTurtle => PetState::Bask,
             PetId::Nemo => PetState::Bubble,
