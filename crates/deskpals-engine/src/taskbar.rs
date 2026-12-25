@@ -88,6 +88,63 @@ pub fn query_primary_work_area() -> Result<WorkArea, String> {
     })
 }
 
+/// Queries the usable work area (`rcWork`) of the display containing `rect`.
+///
+/// Supports multi-monitor Extended Display setups (including negative virtual coordinates
+/// for monitors placed left of or above the primary display), falling back to the primary
+/// work area if lookup fails.
+#[cfg(windows)]
+pub fn query_work_area_for_rect(rect: TerminalRect) -> WorkArea {
+    use std::mem::size_of;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+
+    let target = RECT {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    };
+    let hmonitor = unsafe { MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST) };
+    if !hmonitor.is_invalid() {
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if unsafe { GetMonitorInfoW(hmonitor, &mut info) }.as_bool() {
+            let work = info.rcWork;
+            if work.right > work.left && work.bottom > work.top {
+                return WorkArea {
+                    left: work.left,
+                    top: work.top,
+                    right: work.right,
+                    bottom: work.bottom,
+                };
+            }
+        }
+    }
+
+    query_primary_work_area().unwrap_or(WorkArea {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1040,
+    })
+}
+
+/// Non-Windows fallback returning the default primary work area.
+#[cfg(not(windows))]
+pub fn query_work_area_for_rect(_rect: TerminalRect) -> WorkArea {
+    query_primary_work_area().unwrap_or(WorkArea {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1040,
+    })
+}
+
 /// Computes the resting top-left `y` coordinate for a pet sprite.
 ///
 /// Land pets rest flush on the taskbar (`taskbar_top - sprite_height`), while aquatic pets
@@ -209,5 +266,44 @@ mod tests {
             centered_resting_position(WORK_AREA, 64, 64, false, 0),
             (928, 976)
         );
+    }
+
+    #[test]
+    fn extended_right_and_negative_left_monitors_compute_accurate_leap_and_clamping() {
+        let right_monitor = WorkArea {
+            left: 1920,
+            top: 0,
+            right: 3840,
+            bottom: 1040,
+        };
+        let right_term = TerminalRect {
+            left: 2200,
+            top: 160,
+            right: 3000,
+            bottom: 760,
+        };
+        let (rx, ry) = leap_origin(right_monitor, right_term, 128, 128);
+        assert!(rx >= right_monitor.left && rx + 128 <= right_monitor.right);
+        assert!(ry >= right_monitor.top && ry + 128 <= right_monitor.bottom);
+        assert_eq!(right_monitor.clamp_x(1800, 128), 1920);
+        assert_eq!(right_monitor.clamp_x(3900, 128), 3840 - 128);
+
+        let left_monitor = WorkArea {
+            left: -1920,
+            top: 0,
+            right: 0,
+            bottom: 1040,
+        };
+        let left_term = TerminalRect {
+            left: -1400,
+            top: 140,
+            right: -600,
+            bottom: 720,
+        };
+        let (lx, ly) = leap_origin(left_monitor, left_term, 128, 128);
+        assert!(lx >= left_monitor.left && lx + 128 <= left_monitor.right);
+        assert!(ly >= left_monitor.top && ly + 128 <= left_monitor.bottom);
+        assert_eq!(left_monitor.clamp_x(-2000, 128), -1920);
+        assert_eq!(left_monitor.clamp_x(50, 128), -128);
     }
 }

@@ -144,6 +144,16 @@ impl PetActor {
         (0, 0)
     }
 
+    /// Returns `true` while the pet is falling back to its resting plane after a drag release.
+    pub const fn is_falling_from_drag(&self) -> bool {
+        self.falling_from_drag
+    }
+
+    /// Returns `true` while the pet is actively held by the mouse cursor (`Drag` and not falling).
+    pub const fn is_actively_dragged(&self) -> bool {
+        matches!(self.state, PetState::Drag) && !self.falling_from_drag
+    }
+
     /// Returns true when user input or urgent self-state prevents SquadDirector hijacking.
     pub fn is_user_busy(&self) -> bool {
         self.state == PetState::Drag
