@@ -12,7 +12,7 @@ const SPRITE_SIZE: i32 = 128;
 const FOOD_SIZE: i32 = 32;
 const GRAVITY_LAND: f32 = 420.0;
 const APPROACH_TIMEOUT_MS: u32 = 7000;
-const DRAG_PARTNER_THRESHOLD_PX: f32 = 96.0;
+const DRAG_PARTNER_THRESHOLD_PX: f32 = 128.0;
 const AUTO_COOLDOWN_MIN_MS: u32 = 22_000;
 const AUTO_COOLDOWN_MAX_MS: u32 = 38_000;
 const CALM_IDLE_TRIGGER_MS: u32 = 120_000;
@@ -158,6 +158,7 @@ pub struct DuoDirector {
     global_cooldown_ms: u32,
     idle_since_user_ms: u32,
     next_drag_hug: bool,
+    pending_drag_partner_check: bool,
     shared_food: Option<FoodDrop>,
 }
 
@@ -173,6 +174,7 @@ impl DuoDirector {
             global_cooldown_ms: initial_cd,
             idle_since_user_ms: 0,
             next_drag_hug: true,
+            pending_drag_partner_check: false,
             shared_food: None,
         }
     }
@@ -241,6 +243,7 @@ impl DuoDirector {
             }
             self.reset_cooldown();
         }
+        self.pending_drag_partner_check = false;
         self.shared_food = None;
     }
 
@@ -265,8 +268,7 @@ impl DuoDirector {
         });
     }
 
-    /// Handles drag release: triggers alternating `COUPLE_HUG` / `COUPLE_NUZZLE` when dropped near partner.
-    pub fn on_drag_released(&mut self, actors: &mut [PetActor], work_area: WorkArea) -> bool {
+    fn try_trigger_drag_partner(&mut self, actors: &mut [PetActor], work_area: WorkArea) -> bool {
         let Some(tepig) = actors.iter().find(|a| a.pet_id == PetId::Tepig) else {
             return false;
         };
@@ -287,6 +289,17 @@ impl DuoDirector {
         self.note_user_activity();
         self.start_scene(state, meet_x, true, false);
         true
+    }
+
+    /// Handles drag release: defers partner check until gravity finishes landing, then triggers
+    /// alternating `COUPLE_HUG` / `COUPLE_NUZZLE` when dropped near partner.
+    pub fn on_drag_released(&mut self, actors: &mut [PetActor], work_area: WorkArea) -> bool {
+        if actors.iter().any(PetActor::is_falling_from_drag) {
+            self.pending_drag_partner_check = true;
+            return false;
+        }
+        self.pending_drag_partner_check = false;
+        self.try_trigger_drag_partner(actors, work_area)
     }
 
     /// Anchors `COUPLE_POUT_COMFORT` at Oshawott so Tepig rushes over to comfort her.
@@ -382,11 +395,45 @@ impl DuoDirector {
         let dt_sec = dt_ms as f32 / 1000.0;
         self.step_shared_food(dt_sec);
 
-        let any_busy = actors
-            .iter()
-            .any(|a| in_flight.contains(&a.pet_id) || a.state == PetState::Drag);
-        if any_busy {
+        if actors.iter().any(|a| in_flight.contains(&a.pet_id)) {
             return events;
+        }
+
+        // Keep stepping all actors while either pet is held or falling back from drag release,
+        // otherwise gravity never completes and both pets freeze mid-air.
+        if actors
+            .iter()
+            .any(|a| a.is_actively_dragged() || a.is_falling_from_drag())
+        {
+            for actor in actors.iter_mut() {
+                let actor_events = actor.update(dt_ms, now_ms);
+                for ev in actor_events {
+                    match ev {
+                        crate::fsm::PetTickEvent::EmitParticle(k, x, y) => {
+                            events.push(DuoTickEvent::EmitParticle(k, x, y));
+                        }
+                        crate::fsm::PetTickEvent::PlaySfx(s) => {
+                            events.push(DuoTickEvent::PlayPetSfx(actor.pet_id, s));
+                        }
+                    }
+                }
+            }
+            if !actors
+                .iter()
+                .any(|a| a.is_actively_dragged() || a.is_falling_from_drag())
+                && self.pending_drag_partner_check
+            {
+                self.pending_drag_partner_check = false;
+                let _ = self.try_trigger_drag_partner(actors, work_area);
+            }
+            return events;
+        }
+
+        if self.pending_drag_partner_check {
+            self.pending_drag_partner_check = false;
+            if self.try_trigger_drag_partner(actors, work_area) {
+                return events;
+            }
         }
 
         if let Some(scene) = &mut self.active {
@@ -605,11 +652,80 @@ mod tests {
             CoupleState::CoupleNuzzle
         );
 
-        // Beyond 96px threshold must not trigger.
+        // Beyond 128px threshold must not trigger.
         director.abort_for_user_action(&mut actors);
         actors[0].x = 300.0;
         actors[1].x = 700.0;
         assert!(!director.on_drag_released(&mut actors, WA));
+    }
+
+    #[test]
+    fn midair_drag_release_falls_to_ground_then_triggers_hug_and_nuzzle() {
+        let mut director = DuoDirector::new(37);
+        let mut actors = make_duo_actors();
+
+        // 1. Mid-air release near Oshawott falls smoothly to taskbar then triggers CoupleHug.
+        let rest_y = actors[0].resting_y;
+        let osha_x = actors[1].x;
+        actors[0].on_drag_start();
+        actors[0].on_drag_move(osha_x - 70.0, rest_y - 160.0);
+        actors[0].on_drag_end();
+        assert!(actors[0].is_falling_from_drag());
+        assert!(!director.on_drag_released(&mut actors, WA));
+
+        let mut landed_and_hugged = false;
+        for step in 0..120 {
+            let _ = director.update(&mut actors, &[], None, WA, 33, step * 33);
+            if director.is_performing_couple() {
+                assert_eq!(
+                    director.active.as_ref().unwrap().state,
+                    CoupleState::CoupleHug
+                );
+                assert!(!actors[0].is_falling_from_drag());
+                landed_and_hugged = true;
+                break;
+            }
+        }
+        assert!(landed_and_hugged);
+
+        // 2. Second mid-air release near Oshawott alternates to CoupleNuzzle.
+        director.abort_for_user_action(&mut actors);
+        let osha_x = actors[1].x;
+        actors[0].on_drag_start();
+        actors[0].on_drag_move(osha_x - 60.0, rest_y - 120.0);
+        actors[0].on_drag_end();
+        assert!(!director.on_drag_released(&mut actors, WA));
+
+        let mut nuzzled = false;
+        for step in 0..120 {
+            let _ = director.update(&mut actors, &[], None, WA, 33, 5000 + step * 33);
+            if director.is_performing_couple() {
+                assert_eq!(
+                    director.active.as_ref().unwrap().state,
+                    CoupleState::CoupleNuzzle
+                );
+                nuzzled = true;
+                break;
+            }
+        }
+        assert!(nuzzled);
+
+        // 3. Dropping far away lands cleanly without freezing and does not trigger a couple scene.
+        director.abort_for_user_action(&mut actors);
+        actors[0].on_drag_start();
+        actors[0].on_drag_move(100.0, rest_y - 140.0);
+        actors[0].on_drag_end();
+        assert!(!director.on_drag_released(&mut actors, WA));
+
+        for step in 0..60 {
+            let _ = director.update(&mut actors, &[], None, WA, 33, 10_000 + step * 33);
+            if !actors[0].is_falling_from_drag() {
+                break;
+            }
+        }
+        assert!(!actors[0].is_falling_from_drag());
+        assert!((actors[0].y - rest_y).abs() <= 0.5);
+        assert!(director.active.is_none());
     }
 
     #[test]

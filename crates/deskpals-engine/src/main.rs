@@ -33,7 +33,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
-use taskbar::{query_primary_work_area, WorkArea};
+use taskbar::{query_primary_work_area, query_work_area_for_rect, WorkArea};
 use tray::{TrayAction, TrayController};
 use window::{query_cursor_pos, MouseEvent, OverlayWindow};
 
@@ -249,6 +249,11 @@ impl EngineRuntime {
     }
 
     fn spawn_leap_single(&mut self, pet_id: PetId, terminal: TerminalRect) {
+        self.spawn_leap_single_on(pet_id, terminal, query_work_area_for_rect(terminal));
+    }
+
+    fn spawn_leap_single_on(&mut self, pet_id: PetId, terminal: TerminalRect, work_area: WorkArea) {
+        self.work_area = work_area;
         self.squad.abort_all();
         self.duo.abort_for_user_action(&mut self.actors);
         self.drag = None;
@@ -271,6 +276,11 @@ impl EngineRuntime {
     }
 
     fn spawn_leap_squad(&mut self, terminal: TerminalRect) {
+        self.spawn_leap_squad_on(terminal, query_work_area_for_rect(terminal));
+    }
+
+    fn spawn_leap_squad_on(&mut self, terminal: TerminalRect, work_area: WorkArea) {
+        self.work_area = work_area;
         self.squad = SquadDirector::new(2026);
         self.duo.abort_for_user_action(&mut self.actors);
         self.drag = None;
@@ -322,6 +332,11 @@ impl EngineRuntime {
     }
 
     fn spawn_leap_duo(&mut self, terminal: TerminalRect) {
+        self.spawn_leap_duo_on(terminal, query_work_area_for_rect(terminal));
+    }
+
+    fn spawn_leap_duo_on(&mut self, terminal: TerminalRect, work_area: WorkArea) {
+        self.work_area = work_area;
         self.squad.abort_all();
         self.duo = DuoDirector::new(2026);
         self.drag = None;
@@ -1118,5 +1133,39 @@ mod tests {
             COUPLE_CELL_HEIGHT_PX + (CANVAS_PADDING as u32) * 2
         );
         assert!(frame.pixels.as_chunks::<4>().0.iter().any(|px| px[3] > 0));
+    }
+
+    #[test]
+    fn secondary_monitor_leap_and_bounding_frame_stay_on_target_display() {
+        let primary = WorkArea {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let secondary = WorkArea {
+            left: 1920,
+            top: 0,
+            right: 3840,
+            bottom: 1040,
+        };
+        let term = TerminalRect {
+            left: 2300,
+            top: 180,
+            right: 3100,
+            bottom: 740,
+        };
+
+        let mut runtime = EngineRuntime::new(primary);
+        runtime.spawn_leap_duo_on(term, secondary);
+        assert_eq!(runtime.work_area, secondary);
+        for leap in &runtime.leaps {
+            assert!(leap.start_x >= secondary.left as f32);
+            assert!(leap.end_x >= secondary.left as f32);
+            assert!(leap.end_x + SPRITE_SIZE as f32 <= secondary.right as f32);
+        }
+        let (ox, _, frame) = runtime.compose_bounding_frame().unwrap().unwrap();
+        assert!(ox >= secondary.left - CANVAS_PADDING);
+        assert!(ox + frame.width as i32 <= secondary.right + CANVAS_PADDING);
     }
 }
