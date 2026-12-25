@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.1.0](https://github.com/Anovvy/DeskPals/compare/v1.0.0...v1.1.0) (2026-12-25)
+
+
+### Fixes
+
+* **duo:** fix drag-drop freeze, clean white fringe, and support multi-monitor ([e8580c3](https://github.com/Anovvy/DeskPals/commit/e8580c3cd3779713caf5b9624b6723b54562861e))
+* **duo:** fix drag-drop freeze, clean white fringe, and support multi… ([9d93758](https://github.com/Anovvy/DeskPals/commit/9d93758b213af2cce34027ddc33639ebcb2ba628))
+
+
+### Miscellaneous
+
+* **release:** target v1.1.0 release ([5180d8b](https://github.com/Anovvy/DeskPals/commit/5180d8b25cd928922320a42a133efcd5d803b314))
+
 ## [1.0.0](https://github.com/Anovvy/DeskPals/compare/v0.7.1...v1.0.0) (2026-12-25)
 
 
