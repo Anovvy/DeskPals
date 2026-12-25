@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.0.0](https://github.com/Anovvy/DeskPals/compare/v0.7.1...v1.0.0) (2026-12-25)
+
+
+### Features
+
+* **duo:** add Tepig, Oshawott, and couple studio assets ([954c7bd](https://github.com/Anovvy/DeskPals/commit/954c7bd891b0ca379f943f0639c980e61174e249))
+* **duo:** add Tepig, Oshawott, and couple studio assets ([9962c64](https://github.com/Anovvy/DeskPals/commit/9962c64493006fda842cfee0e37dbe6dd72198e7))
+* **duo:** implement hidden duo mode engine and 256x128 couple renderer ([d0902b4](https://github.com/Anovvy/DeskPals/commit/d0902b4d498cf60bca538bce500372f344353b25))
+* **duo:** implement hidden duo mode engine and 256x128 couple renderer ([d83aadb](https://github.com/Anovvy/DeskPals/commit/d83aadb5649c41335e6596c1f2f1cd824f4655a8))
+
+
+### Fixes
+
+* **ci:** update AGY DevOps reviewer to fix StopReason AttributeError ([e83bd3b](https://github.com/Anovvy/DeskPals/commit/e83bd3b8c3ba2752fdc96f3eb4ce9c72e7dc6c6e))
+* **engine:** eliminate feed double-object and clean TUI command hints ([ef9e6ca](https://github.com/Anovvy/DeskPals/commit/ef9e6ca566fb1f1d6cd9f86b68f73bb3c35e9759))
+* **engine:** eliminate feed double-object and clean TUI command hints ([ac36694](https://github.com/Anovvy/DeskPals/commit/ac366944ec2c30cd0967ba3141c224c78ddf3352))
+
 ## [0.7.1](https://github.com/Anovvy/DeskPals/compare/v0.7.0...v0.7.1) (2026-12-17)
 
 
