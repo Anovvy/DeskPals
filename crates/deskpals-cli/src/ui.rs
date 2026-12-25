@@ -2,7 +2,7 @@
 
 use crate::app::{App, Screen};
 use crate::preview::{render_pet_cli_preview, STAGE_BG};
-use deskpals_core::{is_using_demo_codes, PetId, PetMetadata};
+use deskpals_core::{PetId, PetMetadata};
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
@@ -72,19 +72,13 @@ fn render_code_entry(frame: &mut Frame, area: Rect, app: &App) {
         ])
         .split(area);
 
-    let mut intro = vec![
+    let intro = vec![
         Line::from("Enter your personal DeskPals code to unlock your desktop companion."),
         Line::from(Span::styled(
             "Codes are verified using exact case-sensitive matching.",
             Style::default().fg(Color::Gray),
         )),
     ];
-    if is_using_demo_codes() {
-        intro.push(Line::from(Span::styled(
-            "Demo mode active: try `demo_kitten`, `demo_nemo`, `demo_black_dog`, etc.",
-            Style::default().fg(Color::DarkGray),
-        )));
-    }
     let welcome = Paragraph::new(intro)
         .alignment(Alignment::Center)
         .wrap(Wrap { trim: true })
@@ -96,11 +90,7 @@ fn render_code_entry(frame: &mut Frame, area: Rect, app: &App) {
         .block(rounded_block(" Personal Code ", Color::Yellow));
     frame.render_widget(input, chunks[1]);
 
-    let footer = status_paragraph(
-        app,
-        "Press Enter to unlock • Esc to quit",
-        Alignment::Center,
-    );
+    let footer = status_paragraph(app, "", Alignment::Center);
     frame.render_widget(footer, chunks[2]);
 }
 
@@ -158,11 +148,6 @@ fn render_single_showcase(frame: &mut Frame, area: Rect, app: &App) {
             "Animation Sheet: {} rows / {} frames",
             pet.expected_rows, pet.expected_frames
         )),
-        Line::from(""),
-        Line::from(Span::styled(
-            "Commands: `deskpals roam` | `deskpals squad` | `code`",
-            Style::default().fg(Color::LightCyan),
-        )),
     ];
 
     let details = Paragraph::new(info_lines)
@@ -170,12 +155,7 @@ fn render_single_showcase(frame: &mut Frame, area: Rect, app: &App) {
         .block(rounded_block(" Companion Profile ", Color::Green));
     frame.render_widget(details, columns[1]);
 
-    render_prompt_bar(
-        frame,
-        vertical[1],
-        app,
-        "Type `deskpals roam` to release pet, `deskpals squad` for all 6, or Esc to quit",
-    );
+    render_prompt_bar(frame, vertical[1], app, "");
 }
 
 fn render_squad_showcase(frame: &mut Frame, area: Rect, app: &App) {
@@ -208,12 +188,7 @@ fn render_squad_showcase(frame: &mut Frame, area: Rect, app: &App) {
         }
     }
 
-    render_prompt_bar(
-        frame,
-        vertical[1],
-        app,
-        "Squad Showcase: type `deskpals roam` for Squad Terminal Leap, `back` for single, Esc to quit",
-    );
+    render_prompt_bar(frame, vertical[1], app, "");
 }
 
 fn render_squad_card(frame: &mut Frame, area: Rect, pet: &PetMetadata, is_active: bool) {
@@ -300,6 +275,46 @@ mod tests {
             let backend = TestBackend::new(100, 32);
             let mut terminal = Terminal::new(backend).expect("test terminal");
             terminal.draw(|frame| render(frame, &app)).expect("render");
+        }
+    }
+
+    #[test]
+    fn tui_screens_omit_command_hints() {
+        let registry =
+            PetRegistry::from_json_str(include_str!("../../../config/pets_registry.json"))
+                .expect("repo registry must parse");
+
+        let forbidden = [
+            "Commands:",
+            "deskpals roam",
+            "deskpals squad",
+            "Demo mode",
+            "Press Enter to unlock",
+        ];
+
+        for (profile, start_squad) in [
+            (None, false),
+            (Some(UserProfile::new(PetId::BlackDog)), false),
+            (Some(UserProfile::new(PetId::Kitten)), true),
+        ] {
+            let app = App::new(registry.clone(), profile, None, start_squad);
+            let backend = TestBackend::new(100, 32);
+            let mut terminal = Terminal::new(backend).expect("test terminal");
+            terminal.draw(|frame| render(frame, &app)).expect("render");
+            let buf = terminal.backend().buffer();
+            let mut rendered = String::new();
+            for y in 0..buf.area.height {
+                for x in 0..buf.area.width {
+                    rendered.push_str(buf[(x, y)].symbol());
+                }
+                rendered.push('\n');
+            }
+            for needle in forbidden {
+                assert!(
+                    !rendered.contains(needle),
+                    "TUI unexpectedly leaked hint '{needle}'"
+                );
+            }
         }
     }
 }

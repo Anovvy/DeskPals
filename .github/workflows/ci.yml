@@ -103,12 +103,13 @@ jobs:
           python-version: "3.12"
 
       - name: Install Google Antigravity SDK & Pydantic
-        run: python -m pip install --upgrade pip && pip install google-antigravity pydantic
+        run: python -m pip install --upgrade pip && pip install "google-antigravity>=0.1.0" "pydantic==2.10.6"
 
       - name: Run Advisory AGY SDK PR Reviewer
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AGY_FALLBACK_MODELS: ${{ vars.AGY_FALLBACK_MODELS }}
+          AGY_MODEL_TIMEOUT_SECONDS: ${{ vars.AGY_MODEL_TIMEOUT_SECONDS }}
           AI_REVIEW_SOFT_FAIL: "true"
-        run: python .github/scripts/agy_devops_reviewer.py
+        run: python -B .github/scripts/agy_devops_reviewer.py
