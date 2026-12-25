@@ -24,7 +24,7 @@ irm https://raw.githubusercontent.com/Anovvy/DeskPals/main/install.ps1 | iex
 To pin a specific release version or customize the install path:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Anovvy/DeskPals/main/install.ps1))) -Version v0.5.0
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Anovvy/DeskPals/main/install.ps1))) -Version v0.7.1
 ```
 
 To uninstall DeskPals (pass `-RemoveProfile` to also clear `%APPDATA%\DeskPals`):
@@ -35,11 +35,25 @@ irm https://raw.githubusercontent.com/Anovvy/DeskPals/main/uninstall.ps1 | iex
 
 ## Usage & Controls
 
-### CLI & Terminal Leap
+### CLI & TUI Commands
 
-* `deskpals` — Launch the interactive `ratatui` CLI, unlock your pet with your personal code, preview `128x128` sprites in ANSI half-block color, and press **Enter** to leap onto your desktop.
-* `deskpals roam` — Jump directly out of the current terminal window for your active saved pet.
-* `deskpals squad` — Open the 6-pet **Squad Showcase** in the CLI, then press **Enter** (or run `deskpals squad --roam`) for the staggered **Squad Terminal Leap** and automatic CLI window close.
+The interactive TUI intentionally omits inline command hints for a clean, minimal interface. Use the reference table below:
+
+| Command | Context | Description |
+| :--- | :--- | :--- |
+| `deskpals` | Terminal | Open the interactive TUI (personal code entry or Single Showcase). |
+| `deskpals roam` | Terminal | Release your active saved pet onto the desktop via Terminal Leap. |
+| `deskpals squad` | Terminal | Open the 6-pet Squad Showcase in the TUI. |
+| `deskpals squad --roam` | Terminal | Directly trigger the staggered 6-pet Squad Terminal Leap and auto-close. |
+| `deskpals duo` | Terminal | Open the hidden Duo Showcase (Tepig & Oshawott; unlocks for Duo profiles, rolling out in `v1.0.0`). |
+| `deskpals duo --roam` | Terminal | Directly trigger the Duo Terminal Leap (Duo profiles only). |
+| `deskpals roam` / `roam` | TUI prompt | Release the active pet (Single Showcase), Squad (Squad Showcase), or Duo (Duo Showcase) and auto-close. |
+| `deskpals squad` / `squad` | TUI prompt | Switch to the 6-pet Squad Showcase. |
+| `deskpals duo` / `duo` | TUI prompt | Switch to the hidden Duo Showcase (Duo profiles only). |
+| `back` / `single` | TUI prompt | Return from Showcase to Single Showcase. |
+| `code` / `unlock` | TUI prompt | Return to the personal code entry screen to switch pets. |
+| `quit` / `exit` | TUI prompt | Exit the TUI cleanly (or press `Esc` / `Ctrl+C`). |
+
 * Set `DESKPALS_NO_AUTOCLOSE=1` before running `deskpals` or `deskpals roam` to keep your terminal window open during testing.
 
 ### Desktop Overlay & System Tray

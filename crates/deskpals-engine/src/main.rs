@@ -32,7 +32,7 @@ use window::{query_cursor_pos, MouseEvent, OverlayWindow};
 const DEFAULT_PET: PetId = PetId::Kitten;
 const TICK_MS: u32 = 33;
 const SPRITE_SIZE: i32 = 128;
-const FOOD_SIZE: i32 = 16;
+const FOOD_SIZE: i32 = 32;
 const CANVAS_PADDING: i32 = 24;
 
 fn main() {

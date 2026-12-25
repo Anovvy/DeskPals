@@ -184,8 +184,7 @@ impl App {
             }
             (Screen::SingleShowcase, "deskpals squad" | "squad") => {
                 self.screen = Screen::SquadShowcase;
-                self.status_message =
-                    Some("Squad Showcase active — type `deskpals roam` to release all 6!".into());
+                self.status_message = None;
             }
             (Screen::SquadShowcase, "deskpals roam" | "roam") => {
                 self.launch_action = Some(LaunchAction::RoamSquad);
@@ -206,10 +205,8 @@ impl App {
             (_, "quit" | "exit") => {
                 self.should_quit = true;
             }
-            (_, unknown) => {
-                self.error_message = Some(format!(
-                    "Unknown command '{unknown}'. Try `deskpals roam`, `deskpals squad`, or `code`."
-                ));
+            (_, _) => {
+                self.error_message = Some("Unknown command.".to_string());
             }
         }
     }
@@ -295,5 +292,15 @@ mod tests {
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(app.launch_action, Some(LaunchAction::RoamSquad));
         assert!(app.should_quit);
+    }
+
+    #[test]
+    fn unknown_command_error_does_not_leak_command_hints() {
+        let profile = UserProfile::new(PetId::Kitten);
+        let mut app = App::new(test_registry(), Some(profile), None, false);
+
+        type_text(&mut app, "foobar");
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.error_message.as_deref(), Some("Unknown command."));
     }
 }

@@ -6,7 +6,9 @@ use crate::taskbar::{pet_resting_y, WorkArea};
 use deskpals_core::{PetAnimationManifest, PetId, PetState};
 
 const SPRITE_SIZE: i32 = 128;
-const FOOD_SIZE: i32 = 16;
+const FOOD_SIZE: i32 = 32;
+const FEED_MOUTH_OFFSET_RIGHT_PX: f32 = 92.0;
+const FEED_ARRIVAL_TOLERANCE_PX: f32 = 6.0;
 const GRAVITY_LAND: f32 = 420.0;
 const GRAVITY_AQUATIC: f32 = 140.0;
 const FEED_DURATION_MS: u32 = 2500;
@@ -269,13 +271,34 @@ impl PetActor {
         events
     }
 
+    /// Computes the clamped horizontal stop coordinate and facing direction so the pet's
+    /// 128x128 mouth/snout aligns with the center of the landed 32x32 food sprite.
+    fn mouth_stop_x(&self, food_x: f32) -> (f32, Facing) {
+        let food_center_x = food_x + (FOOD_SIZE as f32) * 0.5;
+        let pet_center_x = self.x + (SPRITE_SIZE as f32) * 0.5;
+        let facing = if food_center_x >= pet_center_x {
+            Facing::Right
+        } else {
+            Facing::Left
+        };
+        let mouth_offset = match facing {
+            Facing::Right => FEED_MOUTH_OFFSET_RIGHT_PX,
+            Facing::Left => (SPRITE_SIZE as f32) - FEED_MOUTH_OFFSET_RIGHT_PX,
+        };
+        let target_x = (food_center_x - mouth_offset).clamp(
+            self.work_area.left as f32,
+            (self.work_area.right - SPRITE_SIZE).max(self.work_area.left) as f32,
+        );
+        (target_x, facing)
+    }
+
     /// Spawns falling favorite food above the desktop near the pet.
     pub fn drop_food(&mut self) {
         self.going_to_sleep = false;
         self.reaction_remaining_ms = 0;
         let offset_x = match self.facing {
-            Facing::Right => 44.0,
-            Facing::Left => -28.0,
+            Facing::Right => 112.0,
+            Facing::Left => -16.0,
         };
         let food_x = self
             .work_area
@@ -396,6 +419,7 @@ impl PetActor {
             || self.state == PetState::Sleep
             || self.going_to_sleep
             || self.food.is_some()
+            || self.feed_remaining_ms > 0
             || self.reaction_remaining_ms > 0
             || now_ms.saturating_sub(self.last_hover_trigger_ms) < HOVER_COOLDOWN_MS
         {
@@ -480,24 +504,23 @@ impl PetActor {
         }
 
         if let Some(food) = &self.food {
-            let target_x = (food.x - 48.0).clamp(
-                self.work_area.left as f32,
-                (self.work_area.right - SPRITE_SIZE).max(self.work_area.left) as f32,
-            );
+            let food_x = food.x;
+            let food_landed = food.landed;
+            let (target_x, approach_facing) = self.mouth_stop_x(food_x);
             let dx = target_x - self.x;
-            if dx.abs() <= 14.0 && food.landed {
-                self.facing = if food.x >= self.x + 48.0 {
-                    Facing::Right
-                } else {
-                    Facing::Left
-                };
+            if dx.abs() <= FEED_ARRIVAL_TOLERANCE_PX && food_landed {
+                self.x = target_x;
+                self.facing = approach_facing;
+                // Instant handoff: clear the falling FoodDrop immediately so the food drawn
+                // inside the FEED animation never overlaps as a duplicate object.
+                self.food = None;
                 self.set_state(PetState::Feed);
                 self.feed_remaining_ms = FEED_DURATION_MS;
                 events.push(PetTickEvent::PlaySfx(SfxEvent::Feed));
                 events.push(PetTickEvent::EmitParticle(
                     ParticleKind::Heart,
-                    self.x + 32.0,
-                    self.y + 8.0,
+                    self.x + 64.0,
+                    self.y + 16.0,
                 ));
             } else {
                 self.move_horizontally(dx, 1.45, dt_sec, true);
@@ -794,12 +817,52 @@ mod tests {
         for step in 0..90 {
             let _ = actor.update(50, step * 50);
             if actor.state == PetState::Feed {
+                // Instant handoff: falling food must already be cleared while eating.
+                assert!(actor.food.is_none());
                 entered_feed = true;
             }
         }
         assert!(entered_feed);
         assert!(actor.food.is_none());
         assert_eq!(actor.state, PetState::Idle);
+    }
+
+    #[test]
+    fn feed_aligns_mouth_facing_right_and_left_on_128px_canvas() {
+        let mut right_pet = PetActor::new(PetId::Kitten, WORK_AREA, 120.0, false, 0, None);
+        right_pet.x = 400.0;
+        right_pet.drop_food_at(600.0);
+        for step in 0..90 {
+            let _ = right_pet.update(50, step * 50);
+            if right_pet.state == PetState::Feed {
+                break;
+            }
+        }
+        assert_eq!(right_pet.state, PetState::Feed);
+        assert!(right_pet.food.is_none());
+        assert_eq!(right_pet.facing, Facing::Right);
+        assert!((right_pet.x - 524.0).abs() <= 0.5);
+        let hover = right_pet.on_cursor_hover(
+            (right_pet.x + 120.0) as i32,
+            (right_pet.y + 64.0) as i32,
+            10_000,
+        );
+        assert!(hover.is_empty());
+        assert_eq!(right_pet.state, PetState::Feed);
+
+        let mut left_pet = PetActor::new(PetId::Kitten, WORK_AREA, 120.0, false, 0, None);
+        left_pet.x = 600.0;
+        left_pet.drop_food_at(400.0);
+        for step in 0..90 {
+            let _ = left_pet.update(50, step * 50);
+            if left_pet.state == PetState::Feed {
+                break;
+            }
+        }
+        assert_eq!(left_pet.state, PetState::Feed);
+        assert!(left_pet.food.is_none());
+        assert_eq!(left_pet.facing, Facing::Left);
+        assert!((left_pet.x - 380.0).abs() <= 0.5);
     }
 
     #[test]
