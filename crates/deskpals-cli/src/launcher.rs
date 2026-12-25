@@ -13,6 +13,7 @@ const IPC_RETRY_ATTEMPTS: usize = 20;
 const IPC_RETRY_DELAY: Duration = Duration::from_millis(100);
 const SINGLE_LEAP_HANDOFF_DELAY: Duration = Duration::from_millis(350);
 const SQUAD_LEAP_HANDOFF_DELAY: Duration = Duration::from_millis(850);
+const DUO_LEAP_HANDOFF_DELAY: Duration = Duration::from_millis(550);
 
 /// Captured foreground terminal rectangle and optional native window handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +40,7 @@ pub const fn build_command(action: LaunchAction, terminal_rect: TerminalRect) ->
             terminal_rect,
         },
         LaunchAction::RoamSquad => EngineCommand::SpawnSquad { terminal_rect },
+        LaunchAction::RoamDuo => EngineCommand::SpawnDuo { terminal_rect },
     }
 }
 
@@ -150,6 +152,9 @@ pub fn spawn_engine_detached(action: LaunchAction) -> Result<(), String> {
         LaunchAction::RoamSquad => {
             command.arg("--squad");
         }
+        LaunchAction::RoamDuo => {
+            command.arg("--duo");
+        }
     }
     command
         .stdin(Stdio::null())
@@ -240,6 +245,7 @@ pub fn launch_and_handoff(action: LaunchAction) -> Result<(), String> {
     let handoff_delay = match action {
         LaunchAction::RoamSingle(_) => SINGLE_LEAP_HANDOFF_DELAY,
         LaunchAction::RoamSquad => SQUAD_LEAP_HANDOFF_DELAY,
+        LaunchAction::RoamDuo => DUO_LEAP_HANDOFF_DELAY,
     };
     thread::sleep(handoff_delay);
     close_terminal_window(target.hwnd_raw);
@@ -270,6 +276,12 @@ mod tests {
         assert_eq!(
             build_command(LaunchAction::RoamSquad, rect),
             EngineCommand::SpawnSquad {
+                terminal_rect: rect,
+            }
+        );
+        assert_eq!(
+            build_command(LaunchAction::RoamDuo, rect),
+            EngineCommand::SpawnDuo {
                 terminal_rect: rect,
             }
         );

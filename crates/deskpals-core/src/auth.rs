@@ -73,11 +73,15 @@ mod tests {
         assert_eq!(verify_personal_code("demo_nemo"), Some(PetId::Nemo));
         assert_eq!(verify_personal_code("demo_fat_cat"), Some(PetId::FatCat));
         assert_eq!(verify_personal_code("demo_kitten"), Some(PetId::Kitten));
+        assert_eq!(verify_personal_code("demo_tepig"), Some(PetId::Tepig));
+        assert_eq!(verify_personal_code("demo_oshawott"), Some(PetId::Oshawott));
 
         // Exact case-sensitivity check: altered casing or extra whitespace must fail.
         assert_eq!(verify_personal_code("DEMO_KITTEN"), None);
         assert_eq!(verify_personal_code("Demo_Kitten"), None);
         assert_eq!(verify_personal_code(" demo_kitten"), None);
+        assert_eq!(verify_personal_code("DEMO_TEPIG"), None);
+        assert_eq!(verify_personal_code("Demo_Oshawott"), None);
     }
 
     #[test]

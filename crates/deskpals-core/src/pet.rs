@@ -20,17 +20,36 @@ pub enum PetId {
     FatCat,
     /// Energetic tuxedo-cow kitten with a black mustache mark.
     Kitten,
+    /// Hidden Duo pet: warm fire pig companion.
+    Tepig,
+    /// Hidden Duo pet: cheerful sea otter companion carrying a scalchop shell.
+    Oshawott,
 }
 
 impl PetId {
-    /// Ordered list of all 6 official DeskPals pets.
-    pub const ALL: [Self; 6] = [
+    /// Ordered list of the 6 official Squad DeskPals pets.
+    pub const SQUAD: [Self; 6] = [
         Self::BlackDog,
         Self::BlackCat,
         Self::BrazilTurtle,
         Self::Nemo,
         Self::FatCat,
         Self::Kitten,
+    ];
+
+    /// Ordered list of the 2 hidden Duo DeskPals pets (`tepig` left, `oshawott` right).
+    pub const DUO: [Self; 2] = [Self::Tepig, Self::Oshawott];
+
+    /// Ordered list of all 8 DeskPals pets (6 Squad + 2 hidden Duo).
+    pub const ALL: [Self; 8] = [
+        Self::BlackDog,
+        Self::BlackCat,
+        Self::BrazilTurtle,
+        Self::Nemo,
+        Self::FatCat,
+        Self::Kitten,
+        Self::Tepig,
+        Self::Oshawott,
     ];
 
     /// Returns the canonical `snake_case` pet identifier string.
@@ -42,6 +61,8 @@ impl PetId {
             Self::Nemo => "nemo",
             Self::FatCat => "fat_cat",
             Self::Kitten => "kitten",
+            Self::Tepig => "tepig",
+            Self::Oshawott => "oshawott",
         }
     }
 
@@ -54,8 +75,15 @@ impl PetId {
             "nemo" => Some(Self::Nemo),
             "fat_cat" => Some(Self::FatCat),
             "kitten" => Some(Self::Kitten),
+            "tepig" => Some(Self::Tepig),
+            "oshawott" => Some(Self::Oshawott),
             _ => None,
         }
+    }
+
+    /// Returns `true` if the pet belongs to the hidden Duo pair.
+    pub const fn is_duo(self) -> bool {
+        matches!(self, Self::Tepig | Self::Oshawott)
     }
 
     /// Returns `true` if the pet floats above the taskbar in the aquatic layer.
@@ -112,6 +140,44 @@ pub enum PetState {
     PrankPoke,
     BroVibe,
     ComfortTalk,
+    EmberPuff,
+    ScalchopPout,
+}
+
+/// Romantic physical-contact animation states stored in the `256x128` Couple Spritesheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CoupleState {
+    CoupleHug,
+    CoupleNuzzle,
+    CoupleCuddleSleep,
+    CouplePoutComfort,
+    CoupleShareSnack,
+    CoupleLeanTogether,
+}
+
+impl CoupleState {
+    /// Ordered list of all 6 romantic Couple Spritesheet scenes.
+    pub const ALL: [Self; 6] = [
+        Self::CoupleHug,
+        Self::CoupleNuzzle,
+        Self::CoupleCuddleSleep,
+        Self::CouplePoutComfort,
+        Self::CoupleShareSnack,
+        Self::CoupleLeanTogether,
+    ];
+
+    /// Returns the canonical `SCREAMING_SNAKE_CASE` state name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CoupleHug => "COUPLE_HUG",
+            Self::CoupleNuzzle => "COUPLE_NUZZLE",
+            Self::CoupleCuddleSleep => "COUPLE_CUDDLE_SLEEP",
+            Self::CouplePoutComfort => "COUPLE_POUT_COMFORT",
+            Self::CoupleShareSnack => "COUPLE_SHARE_SNACK",
+            Self::CoupleLeanTogether => "COUPLE_LEAN_TOGETHER",
+        }
+    }
 }
 
 /// Errors returned by `deskpals-core` configuration, persistence, and IPC helpers.

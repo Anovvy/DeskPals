@@ -12,20 +12,31 @@ from typing import Sequence
 from PIL import Image
 
 CELL_PX, SHEET_COLUMNS, FOOD_PX, FX_ICON_PX = 128, 8, 32, 16
+COUPLE_CELL_W, COUPLE_CELL_H = 256, 128
 SHEET_WIDTH = CELL_PX * SHEET_COLUMNS
 WAV_CHANNELS, WAV_RATE_HZ, WAV_SAMPLE_WIDTH = 1, 22050, 2
 MAX_WAV_BYTES = 50 * 1024
 
 REQUIRED_STATES = frozenset({"IDLE", "SLEEP", "LEAP"})
 VALID_LOOP_MODES = frozenset({"loop", "one_shot", "repeat", "hold"})
-VALID_PET_IDS = frozenset({"black_dog", "black_cat", "brazil_turtle", "nemo", "fat_cat", "kitten"})
+SQUAD_PET_IDS = frozenset({"black_dog", "black_cat", "brazil_turtle", "nemo", "fat_cat", "kitten"})
+DUO_PET_IDS = frozenset({"tepig", "oshawott"})
+VALID_PET_IDS = SQUAD_PET_IDS | DUO_PET_IDS
 VALID_PET_STATES = frozenset({
     "IDLE", "WALK", "RUN", "SIT", "SLEEP", "BELLY_RUB", "FEED", "LEAP", "DRAG",
     "GOOFY_LAUGH", "POUNCE", "GROOM", "PURR", "TSUNDERE", "ALERT_SENSE", "RELIABLE_SIDE",
     "WARM_CHAT", "BASK", "SHELL_HIDE", "SHELL_SLIDE", "WISE_COMFORT", "QUIET_SIGH",
     "SWIM", "DART", "BUBBLE", "HAPPY", "OVERTHINK", "KEPO_PEEK", "LOAF", "ROLL",
     "LOVE_STRUCK", "CHILDISH_POUT", "BRO_CHILL", "ZOOMIES", "PLAY_BAT", "PRANK_POKE",
-    "BRO_VIBE", "COMFORT_TALK",
+    "BRO_VIBE", "COMFORT_TALK", "EMBER_PUFF", "SCALCHOP_POUT",
+})
+VALID_COUPLE_STATES = frozenset({
+    "COUPLE_HUG",
+    "COUPLE_NUZZLE",
+    "COUPLE_CUDDLE_SLEEP",
+    "COUPLE_POUT_COMFORT",
+    "COUPLE_SHARE_SNACK",
+    "COUPLE_LEAN_TOGETHER",
 })
 
 
@@ -204,8 +215,8 @@ def validate_registry_assets(
         if pet_filter is None or pid == pet_filter:
             errors.extend(validate_pet_entry(entry, root))
 
-    if pet_filter is None and seen != VALID_PET_IDS:
-        errors.append(f"registry: missing pets {sorted(VALID_PET_IDS - seen)}")
+    if pet_filter is None and not SQUAD_PET_IDS.issubset(seen):
+        errors.append(f"registry: missing squad pets {sorted(SQUAD_PET_IDS - seen)}")
     elif pet_filter is not None and pet_filter not in seen:
         errors.append(f"registry: pet {pet_filter!r} not found")
 
@@ -237,6 +248,79 @@ def validate_single_pet_dir(pet_dir: Path, audio_dir: Path | None = None) -> lis
     return errors
 
 
+def validate_duo_manifest(path: Path) -> tuple[list[str], dict | None]:
+    """Validates `assets/duo/anim.json` for the `256x128` Couple Spritesheet."""
+    if not path.is_file():
+        return [f"duo/anim.json: missing manifest {path}"], None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"duo/anim.json: failed to parse {path}: {exc}"], None
+    if not isinstance(data, dict):
+        return [f"duo/anim.json: root must be JSON object ({path})"], None
+
+    errors: list[str] = []
+    if not isinstance(data.get("duo_id"), str) or not data["duo_id"].strip():
+        errors.append("duo/anim.json: duo_id must be a non-empty string")
+    if data.get("cell_width") != COUPLE_CELL_W or data.get("cell_height") != COUPLE_CELL_H:
+        errors.append(f"duo/anim.json: expected {COUPLE_CELL_W}x{COUPLE_CELL_H} cells")
+
+    columns, rows = data.get("columns"), data.get("rows")
+    if not isinstance(columns, int) or columns != SHEET_COLUMNS:
+        errors.append(f"duo/anim.json: expected columns={SHEET_COLUMNS}, got {columns!r}")
+    if not isinstance(rows, int) or rows != len(VALID_COUPLE_STATES):
+        errors.append(f"duo/anim.json: expected rows={len(VALID_COUPLE_STATES)}, got {rows!r}")
+
+    states = data.get("states")
+    if not isinstance(states, dict):
+        return errors + ["duo/anim.json: 'states' must be an object"], data
+
+    missing = sorted(VALID_COUPLE_STATES - set(states))
+    if missing:
+        errors.append(f"duo/anim.json: missing required couple states {missing}")
+
+    for state_name, spec in states.items():
+        if state_name not in VALID_COUPLE_STATES:
+            errors.append(f"duo/anim.json: unknown couple state {state_name!r}")
+        if not isinstance(spec, dict):
+            errors.append(f"duo/anim.json: state {state_name} must be an object")
+            continue
+        row, frames, fps = spec.get("row"), spec.get("frames"), spec.get("fps")
+        loop_mode = spec.get("loop_mode", "loop")
+        durations = spec.get("frame_durations_ms", [])
+        if not isinstance(row, int) or row < 0 or (isinstance(rows, int) and row >= rows):
+            errors.append(f"duo/anim.json: state {state_name} row {row!r} out of bounds")
+        if not isinstance(frames, int) or frames <= 0 or (isinstance(columns, int) and frames > columns):
+            errors.append(f"duo/anim.json: state {state_name} frames {frames!r} out of bounds")
+        if not isinstance(fps, int) or fps <= 0 or loop_mode not in VALID_LOOP_MODES:
+            errors.append(f"duo/anim.json: state {state_name} invalid fps/loop_mode")
+        if not isinstance(durations, list) or (
+            durations
+            and ((isinstance(frames, int) and len(durations) != frames) or any(not isinstance(d, int) or d <= 0 for d in durations))
+        ):
+            errors.append(f"duo/anim.json: state {state_name} invalid frame_durations_ms")
+    return errors, data
+
+
+def validate_duo_assets(root: Path, require_duo: bool = False) -> list[str]:
+    """Validates optional `assets/duo/` couple spritesheet, manifest, and `assets/audio/duo/`."""
+    manifest_path = _resolve_asset_path(root, "assets/duo/anim.json")
+    if not require_duo and not manifest_path.is_file():
+        return []
+    errors, manifest = validate_duo_manifest(manifest_path)
+    if manifest is not None and isinstance(manifest.get("rows"), int) and manifest["rows"] > 0:
+        expected_size = (SHEET_COLUMNS * COUPLE_CELL_W, manifest["rows"] * COUPLE_CELL_H)
+        errors.extend(
+            validate_png(
+                _resolve_asset_path(root, "assets/duo/spritesheet_tepig_oshawott.png"),
+                expected_size,
+                "duo:spritesheet",
+            )
+        )
+    errors.extend(validate_audio_dir(_resolve_asset_path(root, "assets/audio/duo"), "duo"))
+    return errors
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for DeskPals asset validation."""
     parser = argparse.ArgumentParser(description="Validate DeskPals assets.")
@@ -247,6 +331,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--audio-dir", type=Path)
     parser.add_argument("--icons-dir", type=Path)
     parser.add_argument("--require-fx", action="store_true")
+    parser.add_argument("--require-duo", action="store_true")
     args = parser.parse_args(argv)
 
     if args.pet_dir is not None:
@@ -255,6 +340,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         errors = validate_registry_assets(
             args.registry, args.root, pet_filter=args.pet, icons_dir=args.icons_dir, require_fx=args.require_fx
         )
+        errors.extend(validate_duo_assets(args.root, require_duo=args.require_duo))
     if errors:
         for err in errors:
             print(f"ERROR: {err}")

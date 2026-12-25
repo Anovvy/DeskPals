@@ -1,6 +1,8 @@
 //! Pure-Rust RGBA sprite frame extraction, nearest-neighbor scaling, and Win32 BGRA blitting.
 
-use deskpals_core::{PetId, SPRITE_CELL_PX};
+use deskpals_core::{
+    CoupleState, PetId, COUPLE_CELL_HEIGHT_PX, COUPLE_CELL_WIDTH_PX, SPRITE_CELL_PX,
+};
 use std::path::Path;
 
 /// Raw RGBA8 frame buffer (`[R, G, B, A]` per pixel, row-major top-to-bottom).
@@ -94,11 +96,13 @@ impl RgbaFrame {
         }
     }
 
-    /// Extracts a `128x128` frame cell `(col, row)` from a flat RGBA spritesheet buffer.
-    pub fn from_spritesheet_rgba(
+    /// Extracts a `cell_width` x `cell_height` frame cell `(col, row)` from a flat RGBA spritesheet buffer.
+    pub fn from_spritesheet_cell(
         sheet_rgba: &[u8],
         sheet_width: u32,
         sheet_height: u32,
+        cell_width: u32,
+        cell_height: u32,
         col: u32,
         row: u32,
     ) -> Result<Self, String> {
@@ -112,29 +116,51 @@ impl RgbaFrame {
                 sheet_rgba.len()
             ));
         }
+        if cell_width == 0 || cell_height == 0 {
+            return Err("cell dimensions must be positive".to_string());
+        }
 
-        let x0 = col.saturating_mul(SPRITE_CELL_PX);
-        let y0 = row.saturating_mul(SPRITE_CELL_PX);
-        if x0.saturating_add(SPRITE_CELL_PX) > sheet_width
-            || y0.saturating_add(SPRITE_CELL_PX) > sheet_height
+        let x0 = col.saturating_mul(cell_width);
+        let y0 = row.saturating_mul(cell_height);
+        if x0.saturating_add(cell_width) > sheet_width
+            || y0.saturating_add(cell_height) > sheet_height
         {
             return Err(format!(
                 "cell ({col}, {row}) out of bounds for {sheet_width}x{sheet_height} spritesheet"
             ));
         }
 
-        let cell_row_bytes = (SPRITE_CELL_PX as usize) * 4;
+        let cell_row_bytes = (cell_width as usize) * 4;
         let sheet_stride = (sheet_width as usize) * 4;
-        let mut pixels = vec![0u8; cell_row_bytes * (SPRITE_CELL_PX as usize)];
+        let mut pixels = vec![0u8; cell_row_bytes * (cell_height as usize)];
 
-        for dy in 0..SPRITE_CELL_PX as usize {
+        for dy in 0..cell_height as usize {
             let src_start = ((y0 as usize + dy) * sheet_stride) + (x0 as usize) * 4;
             let dst_start = dy * cell_row_bytes;
             pixels[dst_start..dst_start + cell_row_bytes]
                 .copy_from_slice(&sheet_rgba[src_start..src_start + cell_row_bytes]);
         }
 
-        Self::new(SPRITE_CELL_PX, SPRITE_CELL_PX, pixels)
+        Self::new(cell_width, cell_height, pixels)
+    }
+
+    /// Extracts a `128x128` frame cell `(col, row)` from a flat RGBA spritesheet buffer.
+    pub fn from_spritesheet_rgba(
+        sheet_rgba: &[u8],
+        sheet_width: u32,
+        sheet_height: u32,
+        col: u32,
+        row: u32,
+    ) -> Result<Self, String> {
+        Self::from_spritesheet_cell(
+            sheet_rgba,
+            sheet_width,
+            sheet_height,
+            SPRITE_CELL_PX,
+            SPRITE_CELL_PX,
+            col,
+            row,
+        )
     }
 
     /// Loads a PNG spritesheet from `path` and extracts the `128x128` cell at `(col, row)`.
@@ -372,6 +398,52 @@ pub fn procedural_fallback_frame(pet_id: PetId) -> RgbaFrame {
             [246, 246, 250, 255],
             [92, 212, 164, 255],
         ),
+        PetId::Tepig => (
+            [
+                "................",
+                "...SS......SS...",
+                "...SS......SS...",
+                "...SSSEEEESSS...",
+                "..BBSSSEESSBBB..",
+                "..BBBBBBBBBBBB..",
+                "..BBBBBBBBBBBB..",
+                "..BBBBSSSSBBBB..",
+                ".E.SSSSSSSSSS...",
+                ".EESSSSSSSSSS...",
+                "..BSSBBBBBBSSB..",
+                "..BBBBBBBBBBBB..",
+                "...BB..BB..BB...",
+                "...SS..SS..SS...",
+                "................",
+                "................",
+            ],
+            [230, 123, 66, 255],
+            [59, 52, 54, 255],
+            [245, 214, 75, 255],
+        ),
+        PetId::Oshawott => (
+            [
+                "................",
+                "...EEBBBBBBEE...",
+                "...EBBBBBBBBE...",
+                "...BBBBBBBBBB...",
+                "..BBBBBBBBBBBB..",
+                "..BBBBSSSSBBBB..",
+                "...SSSSSSSSSS...",
+                "...BBBBBBBBBB...",
+                "..BBBBEEEBBBBB..",
+                "..BBBBEEEBBBBB..",
+                "...BBBEEEBBBB...",
+                "...BBBBBBBBBB...",
+                "...EE..BB..EEE..",
+                "..EEE......EE...",
+                "................",
+                "................",
+            ],
+            [100, 186, 201, 255],
+            [242, 247, 252, 255],
+            [239, 224, 168, 255],
+        ),
     };
 
     let mut base = Vec::with_capacity(16 * 16 * 4);
@@ -391,6 +463,43 @@ pub fn procedural_fallback_frame(pet_id: PetId) -> RgbaFrame {
         .expect("16x16 base buffer is valid")
         .scale_nearest(8)
         .expect("8x upscale to 128x128 is valid")
+}
+
+/// Generates a crisp `256x128` touching-couple fallback frame with Tepig (left) and Oshawott (right).
+pub fn procedural_couple_fallback_frame(state: CoupleState) -> RgbaFrame {
+    let mut canvas = RgbaFrame::new_transparent(COUPLE_CELL_WIDTH_PX, COUPLE_CELL_HEIGHT_PX)
+        .expect("256x128 couple buffer is valid");
+    let tepig = procedural_fallback_frame(PetId::Tepig);
+    let oshawott = procedural_fallback_frame(PetId::Oshawott).flip_horizontal();
+    // Place bodies touching right across the x=128 seam.
+    canvas.blit_over(&tepig, 24, 0);
+    canvas.blit_over(&oshawott, 104, 0);
+
+    let badge_color = match state {
+        CoupleState::CoupleHug => [244, 63, 94, 255],
+        CoupleState::CoupleNuzzle => [251, 113, 133, 255],
+        CoupleState::CoupleCuddleSleep => [186, 230, 253, 255],
+        CoupleState::CouplePoutComfort => [251, 191, 36, 255],
+        CoupleState::CoupleShareSnack => [249, 115, 22, 255],
+        CoupleState::CoupleLeanTogether => [167, 243, 208, 255],
+    };
+    const HEART: [&str; 6] = [
+        ".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X...",
+    ];
+    let mut badge_px = Vec::with_capacity(7 * 6 * 4);
+    for row in HEART {
+        for ch in row.bytes() {
+            badge_px.extend_from_slice(&if ch == b'X' {
+                badge_color
+            } else {
+                [0, 0, 0, 0]
+            });
+        }
+    }
+    if let Ok(badge) = RgbaFrame::new(7, 6, badge_px).and_then(|f| f.scale_nearest(3)) {
+        canvas.blit_over(&badge, 128 - (badge.width as i32 / 2), 14);
+    }
+    canvas
 }
 
 #[cfg(test)]
@@ -489,6 +598,42 @@ mod tests {
             assert_eq!(frame.height, 128);
             assert!(!frame.hit_test(0, 0, 1));
             assert!(frame
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|px| px[3] == 255));
+        }
+    }
+
+    #[test]
+    fn extracts_256x128_couple_cells_and_builds_all_couple_fallbacks() {
+        let sheet_w = COUPLE_CELL_WIDTH_PX * 2;
+        let sheet_h = COUPLE_CELL_HEIGHT_PX * 2;
+        let mut sheet = vec![0u8; (sheet_w * sheet_h * 4) as usize];
+        let target_x = COUPLE_CELL_WIDTH_PX + 10;
+        let target_y = COUPLE_CELL_HEIGHT_PX + 12;
+        let idx = ((target_y * sheet_w + target_x) * 4) as usize;
+        sheet[idx..idx + 4].copy_from_slice(&[240, 120, 80, 255]);
+
+        let cell = RgbaFrame::from_spritesheet_cell(
+            &sheet,
+            sheet_w,
+            sheet_h,
+            COUPLE_CELL_WIDTH_PX,
+            COUPLE_CELL_HEIGHT_PX,
+            1,
+            1,
+        )
+        .expect("256x128 cell should extract");
+        assert_eq!((cell.width, cell.height), (256, 128));
+        let cell_idx = ((12 * 256 + 10) * 4) as usize;
+        assert_eq!(&cell.pixels[cell_idx..cell_idx + 4], &[240, 120, 80, 255]);
+
+        for state in CoupleState::ALL {
+            let fallback = procedural_couple_fallback_frame(state);
+            assert_eq!((fallback.width, fallback.height), (256, 128));
+            assert!(fallback
                 .pixels
                 .as_chunks::<4>()
                 .0

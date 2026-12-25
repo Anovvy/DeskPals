@@ -161,6 +161,47 @@ class AssetPipelineTests(unittest.TestCase):
                 mutate(root)
                 self.assertGreater(len(validate_assets.validate_registry_assets(registry_path, root, require_fx=True)), 0, label)
 
+    def test_validate_duo_assets_pass_and_fail_paths(self) -> None:
+        couple_states = {
+            "COUPLE_HUG": {"row": 0, "frames": 8, "fps": 8, "loop_mode": "one_shot"},
+            "COUPLE_NUZZLE": {"row": 1, "frames": 8, "fps": 8, "loop_mode": "one_shot"},
+            "COUPLE_CUDDLE_SLEEP": {"row": 2, "frames": 6, "fps": 3, "loop_mode": "loop"},
+            "COUPLE_POUT_COMFORT": {"row": 3, "frames": 8, "fps": 7, "loop_mode": "one_shot"},
+            "COUPLE_SHARE_SNACK": {"row": 4, "frames": 8, "fps": 8, "loop_mode": "one_shot"},
+            "COUPLE_LEAN_TOGETHER": {"row": 5, "frames": 6, "fps": 4, "loop_mode": "loop"},
+        }
+        valid_manifest = {
+            "duo_id": "tepig_oshawott",
+            "cell_width": 256,
+            "cell_height": 128,
+            "columns": 8,
+            "rows": 6,
+            "states": couple_states,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Optional by default when absent.
+            self.assertEqual(validate_assets.validate_duo_assets(root, require_duo=False), [])
+            self.assertGreater(len(validate_assets.validate_duo_assets(root, require_duo=True)), 0)
+
+            duo_dir = root / "assets" / "duo"
+            duo_dir.mkdir(parents=True, exist_ok=True)
+            (duo_dir / "anim.json").write_text(json.dumps(valid_manifest), encoding="utf-8")
+            Image.new("RGBA", (2048, 768), (10, 20, 30, 255)).save(duo_dir / "spritesheet_tepig_oshawott.png")
+            generate_audio.generate_preset_wav("chime", root / "assets" / "audio" / "duo" / "hug_warm.wav")
+            self.assertEqual(validate_assets.validate_duo_assets(root, require_duo=True), [])
+
+            # Wrong spritesheet dimensions must fail.
+            Image.new("RGBA", (1024, 768), (10, 20, 30, 255)).save(duo_dir / "spritesheet_tepig_oshawott.png")
+            self.assertGreater(len(validate_assets.validate_duo_assets(root, require_duo=True)), 0)
+
+            # Missing required couple state must fail.
+            Image.new("RGBA", (2048, 768), (10, 20, 30, 255)).save(duo_dir / "spritesheet_tepig_oshawott.png")
+            bad_manifest = dict(valid_manifest)
+            bad_manifest["states"] = {k: v for k, v in couple_states.items() if k != "COUPLE_HUG"}
+            (duo_dir / "anim.json").write_text(json.dumps(bad_manifest), encoding="utf-8")
+            self.assertGreater(len(validate_assets.validate_duo_assets(root, require_duo=True)), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

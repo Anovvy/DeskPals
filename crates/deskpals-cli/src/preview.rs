@@ -183,6 +183,8 @@ pub fn procedural_idle_frame(pet_id: PetId) -> RgbaImage {
         PetId::Nemo => (&NEMO_GRID, nemo_palette),
         PetId::FatCat => (&FAT_CAT_GRID, fat_cat_palette),
         PetId::Kitten => (&KITTEN_GRID, kitten_palette),
+        PetId::Tepig => (&TEPIG_GRID, tepig_palette),
+        PetId::Oshawott => (&OSHAWOTT_GRID, oshawott_palette),
     };
     rasterize_16x16_to_cell(grid, palette)
 }
@@ -394,6 +396,72 @@ fn kitten_palette(ch: char) -> [u8; 4] {
     }
 }
 
+#[rustfmt::skip]
+const TEPIG_GRID: [&str; 16] = [
+    "...d........d...",
+    "...dd......dd...",
+    "...ddd....ddd...",
+    "...dddyyydddd...",
+    "..ooddyyyddooo..",
+    "..ooeddyydeooo..",
+    "..ooooppppoooo..",
+    "..ooooppppoooo..",
+    ".r.dddddddddd...",
+    ".rrdddddddddd...",
+    "..odddoooodddo..",
+    "..oooooooooooo..",
+    "...oo..oo..oo...",
+    "...dd..dd..dd...",
+    "................",
+    "................",
+];
+
+fn tepig_palette(ch: char) -> [u8; 4] {
+    match ch {
+        'o' => [230, 123, 66, 255],
+        'd' => [59, 52, 54, 255],
+        'y' => [245, 214, 75, 255],
+        'p' => [224, 126, 126, 255],
+        'r' => [209, 91, 84, 255],
+        'e' => [26, 20, 24, 255],
+        _ => [0, 0, 0, 0],
+    }
+}
+
+#[rustfmt::skip]
+const OSHAWOTT_GRID: [&str; 16] = [
+    "...ddwwwwwwdd...",
+    "...dwwwwwwwwd...",
+    "...wwwwwwwwww...",
+    "..wwwewwwwweww..",
+    "..wwwwnnnnwwww..",
+    "..fwwwwwwwwwwf..",
+    "...llllllllll...",
+    "...lttttttttl...",
+    "..wwttssssttww..",
+    "..wwttssssttww..",
+    "...tttssssttt...",
+    "...tttttttttt...",
+    "...dd..tt..ddd..",
+    "..ddd......dd...",
+    "................",
+    "................",
+];
+
+fn oshawott_palette(ch: char) -> [u8; 4] {
+    match ch {
+        'w' => [242, 247, 252, 255],
+        'd' => [59, 95, 138, 255],
+        't' => [100, 186, 201, 255],
+        'l' => [122, 200, 212, 255],
+        's' => [239, 224, 168, 255],
+        'n' => [168, 113, 67, 255],
+        'f' => [93, 132, 176, 255],
+        'e' => [26, 20, 24, 255],
+        _ => [0, 0, 0, 0],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,7 +524,7 @@ mod tests {
             "../../../config/pets_registry.json"
         ))
         .expect("registry parses");
-        for pet_id in PetId::ALL {
+        for pet_id in PetId::SQUAD {
             let meta = registry.get(pet_id).expect("pet metadata");
             let text = render_pet_cli_preview(meta, 42, 17);
             assert!(!text.lines.is_empty());
