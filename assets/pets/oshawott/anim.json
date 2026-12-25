@@ -1,0 +1,163 @@
+{
+  "pet_id": "oshawott",
+  "cell_size": 128,
+  "cell_width": 128,
+  "cell_height": 128,
+  "columns": 8,
+  "rows": 10,
+  "sheet_width": 1024,
+  "sheet_height": 1280,
+  "facing": "right",
+  "aquatic": false,
+  "mouth_offset_right_px": 84,
+  "states": {
+    "IDLE": {
+      "row": 0,
+      "frames": 6,
+      "fps": 6,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        600,
+        580,
+        550,
+        110,
+        600,
+        580
+      ]
+    },
+    "WALK": {
+      "row": 1,
+      "frames": 8,
+      "fps": 10,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ]
+    },
+    "RUN": {
+      "row": 2,
+      "frames": 8,
+      "fps": 12,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        83,
+        83,
+        83,
+        83,
+        83,
+        83,
+        83,
+        83
+      ]
+    },
+    "SIT": {
+      "row": 3,
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        260,
+        260,
+        130,
+        260
+      ]
+    },
+    "SLEEP": {
+      "row": 4,
+      "frames": 4,
+      "fps": 3,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        340,
+        340,
+        340,
+        340
+      ]
+    },
+    "PURR": {
+      "row": 5,
+      "frames": 4,
+      "fps": 8,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        125,
+        125,
+        125,
+        125
+      ]
+    },
+    "FEED": {
+      "row": 6,
+      "frames": 6,
+      "fps": 8,
+      "loop": true,
+      "loop_mode": "repeat",
+      "frame_durations_ms": [
+        125,
+        125,
+        125,
+        125,
+        125,
+        125
+      ]
+    },
+    "LEAP": {
+      "row": 7,
+      "frames": 8,
+      "fps": 13,
+      "loop": false,
+      "loop_mode": "one_shot",
+      "frame_durations_ms": [
+        85,
+        85,
+        72,
+        72,
+        72,
+        72,
+        85,
+        95
+      ]
+    },
+    "DRAG": {
+      "row": 8,
+      "frames": 4,
+      "fps": 9,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        110,
+        110,
+        110,
+        110
+      ]
+    },
+    "SCALCHOP_POUT": {
+      "row": 9,
+      "frames": 6,
+      "fps": 8,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        140,
+        140,
+        150,
+        150,
+        140,
+        140
+      ]
+    }
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "duo_id": "tepig_oshawott",
+  "left_pet": "tepig",
+  "right_pet": "oshawott",
+  "cell_width": 256,
+  "cell_height": 128,
+  "columns": 8,
+  "rows": 6,
+  "sheet_width": 2048,
+  "sheet_height": 768,
+  "anchor_x": 128,
+  "floor_y": 124,
+  "states": {
+    "COUPLE_HUG": {
+      "row": 0,
+      "frames": 8,
+      "fps": 8,
+      "loop": false,
+      "loop_mode": "one_shot",
+      "frame_durations_ms": [
+        280,
+        280,
+        620,
+        620,
+        620,
+        620,
+        380,
+        380
+      ]
+    },
+    "COUPLE_NUZZLE": {
+      "row": 1,
+      "frames": 8,
+      "fps": 8,
+      "loop": false,
+      "loop_mode": "one_shot",
+      "frame_durations_ms": [
+        260,
+        260,
+        560,
+        560,
+        560,
+        560,
+        370,
+        370
+      ]
+    },
+    "COUPLE_CUDDLE_SLEEP": {
+      "row": 2,
+      "frames": 6,
+      "fps": 3,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        340,
+        340,
+        340,
+        340,
+        340,
+        340
+      ]
+    },
+    "COUPLE_POUT_COMFORT": {
+      "row": 3,
+      "frames": 8,
+      "fps": 7,
+      "loop": false,
+      "loop_mode": "one_shot",
+      "frame_durations_ms": [
+        420,
+        420,
+        520,
+        520,
+        520,
+        600,
+        600,
+        600
+      ]
+    },
+    "COUPLE_SHARE_SNACK": {
+      "row": 4,
+      "frames": 8,
+      "fps": 8,
+      "loop": false,
+      "loop_mode": "one_shot",
+      "frame_durations_ms": [
+        340,
+        340,
+        520,
+        520,
+        520,
+        520,
+        620,
+        620
+      ]
+    },
+    "COUPLE_LEAN_TOGETHER": {
+      "row": 5,
+      "frames": 6,
+      "fps": 4,
+      "loop": true,
+      "loop_mode": "loop",
+      "frame_durations_ms": [
+        480,
+        480,
+        480,
+        140,
+        480,
+        480
+      ]
+    }
+  }
+}

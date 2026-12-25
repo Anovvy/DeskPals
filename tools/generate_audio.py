@@ -68,6 +68,8 @@ PET_SFX_PRESETS: dict[str, tuple[str, ...]] = {
     "nemo": ("bloop", "splash", "whoosh", "sparkle"),
     "fat_cat": ("meow", "purr", "wobble", "pout", "crunch"),
     "kitten": ("chirp", "meow", "prank", "sparkle", "bump"),
+    "tepig": ("chirp", "crunch", "whoosh", "chime"),
+    "oshawott": ("chirp", "bloop", "pout", "crunch"),
 }
 
 
