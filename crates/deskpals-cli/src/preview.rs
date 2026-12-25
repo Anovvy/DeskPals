@@ -524,7 +524,7 @@ mod tests {
             "../../../config/pets_registry.json"
         ))
         .expect("registry parses");
-        for pet_id in PetId::SQUAD {
+        for pet_id in PetId::ALL {
             let meta = registry.get(pet_id).expect("pet metadata");
             let text = render_pet_cli_preview(meta, 42, 17);
             assert!(!text.lines.is_empty());

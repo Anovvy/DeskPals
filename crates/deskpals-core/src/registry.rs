@@ -169,19 +169,21 @@ mod tests {
     const REPO_REGISTRY_JSON: &str = include_str!("../../../config/pets_registry.json");
 
     #[test]
-    fn repo_registry_is_valid_with_392_total_frames() {
+    fn repo_registry_is_valid_with_508_total_frames() {
         let registry =
             PetRegistry::from_json_str(REPO_REGISTRY_JSON).expect("repo registry must be valid");
-        assert_eq!(registry.pets.len(), 6);
-        assert_eq!(registry.total_expected_frames(), 392);
+        assert_eq!(registry.pets.len(), 8);
+        assert_eq!(registry.total_expected_frames(), 508);
         assert!(registry.get(PetId::Nemo).unwrap().aquatic);
         assert!(!registry.get(PetId::Kitten).unwrap().aquatic);
+        assert!(!registry.get(PetId::Tepig).unwrap().aquatic);
+        assert!(!registry.get(PetId::Oshawott).unwrap().aquatic);
     }
 
     #[test]
     fn rejects_missing_pet_entry() {
         let mut registry = PetRegistry::from_json_str(REPO_REGISTRY_JSON).unwrap();
-        registry.pets.pop();
+        registry.pets.retain(|pet| pet.pet_id != PetId::Kitten);
         assert!(registry.validate().is_err());
     }
 }

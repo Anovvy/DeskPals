@@ -90,6 +90,36 @@
       "audio_dir": "assets/audio/kitten",
       "expected_rows": 12,
       "expected_frames": 68
+    },
+    {
+      "pet_id": "tepig",
+      "display_name": "Tepig",
+      "species": "Fire Pig",
+      "aquatic": false,
+      "hover_height_px": 0,
+      "walk_speed_px_per_sec": 102.0,
+      "favorite_food_name": "Roasted Berry",
+      "favorite_food_sprite": "assets/pets/tepig/food_roasted_berry.png",
+      "spritesheet": "assets/pets/tepig/spritesheet_tepig.png",
+      "anim_manifest": "assets/pets/tepig/anim.json",
+      "audio_dir": "assets/audio/tepig",
+      "expected_rows": 10,
+      "expected_frames": 58
+    },
+    {
+      "pet_id": "oshawott",
+      "display_name": "Oshawott",
+      "species": "Sea Otter",
+      "aquatic": false,
+      "hover_height_px": 0,
+      "walk_speed_px_per_sec": 96.0,
+      "favorite_food_name": "Poke Puff",
+      "favorite_food_sprite": "assets/pets/oshawott/food_poke_puff.png",
+      "spritesheet": "assets/pets/oshawott/spritesheet_oshawott.png",
+      "anim_manifest": "assets/pets/oshawott/anim.json",
+      "audio_dir": "assets/audio/oshawott",
+      "expected_rows": 10,
+      "expected_frames": 58
     }
   ]
 }
